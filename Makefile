@@ -1,6 +1,6 @@
 default: build
 
-.PHONY: compiler vm
+.PHONY: compiler vm test
 .SILENT: clean
 
 build: compiler vm
@@ -13,6 +13,9 @@ vm: compiler
 
 jit: compiler
 	@cd vm && make jit
+
+test: compiler
+	@python3 tests/run_tests.py
 
 install:
 	@cd compiler && make install

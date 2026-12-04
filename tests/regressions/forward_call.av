@@ -1,0 +1,3 @@
+// Calling a function defined later in the file.
+func main() void { println later(); }
+func later() int { return 3; }

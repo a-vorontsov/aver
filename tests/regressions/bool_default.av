@@ -1,0 +1,2 @@
+// Default bool value is false (VM decodes the constant with bool("false")).
+func main() void { let b bool; println b; }

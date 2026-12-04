@@ -1,0 +1,3 @@
+// expect-error: null
+// null is only valid for struct (and array) types.
+func main() void { let x int; x = null; println x + 1; }

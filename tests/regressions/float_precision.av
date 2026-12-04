@@ -1,0 +1,2 @@
+// Float literals must not be rounded to 6 decimal places.
+func main() void { println 0.0000001; }

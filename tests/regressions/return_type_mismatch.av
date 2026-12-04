@@ -1,0 +1,4 @@
+// expect-error: return
+// Every return is checked against the declared type, not just the last one.
+func f() int { return "oops"; return 1; }
+func main() void { println f(); }

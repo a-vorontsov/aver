@@ -1,0 +1,17 @@
+Linked List is empty
+a -> b -> c -> d
+f -> a -> b -> c -> d
+f -> a -> b -> c -> d -> g
+Remove head
+a -> b -> c -> d -> g
+Remove at 1
+a -> c -> d -> g
+Remove all
+{g,null}
+a -> c -> d
+{d,null}
+a -> c
+{c,null}
+a
+{a,null}
+Linked List is empty

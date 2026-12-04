@@ -1,0 +1,2 @@
+// Constants with the same text but different types must stay distinct.
+func main() void { let i = 1; let s = "1"; println s + s; println i + i; }

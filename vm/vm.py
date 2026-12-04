@@ -22,6 +22,11 @@ def get_printable_location(pc, func, self):
     return "pc: %s | bytecode name: %s | bytecode: %s" % (str(pc), op, ops)
 
 
+# Print the frame state before every instruction. A module-level constant so
+# RPython removes the tracing code entirely when it is off.
+DEBUG_TRACE = False
+
+
 jitdriver = jit.JitDriver(
     greens=["pc", "func", "self"],
     reds=["frame"],
@@ -37,23 +42,16 @@ class VM(object):
 
     def run(self, frame):
         self.call_stack_size += 1
-        last_pc = 0
-        last_func = None
 
         pc = frame.pc
         func = frame.func
         while True:
-            if pc < last_pc and func is last_func:
-                jitdriver.can_enter_jit(
-                    pc=pc, func=func, self=self, frame=frame)
-
             jitdriver.jit_merge_point(pc=pc, func=func, self=self, frame=frame)
 
             ops = func.bytecode[pc]
             opcode = ops[0]
 
-            debug = True
-            if debug:
+            if DEBUG_TRACE:
                 print "stack"
                 frame.stack_print()
                 print "locals"
@@ -179,24 +177,31 @@ class VM(object):
 
                 result = lhs.cmpor(rhs)
                 frame.stack_push(result)
+            # Jump offsets are relative to the next instruction. A backward
+            # jump closes a loop: tell the JIT at the loop header (the jump
+            # target) and go straight back to jit_merge_point.
             elif opcode == OpCode.JUMP:
-                jump_to = ops[1]
-                new_pc = pc + jump_to
-                if new_pc < pc:
-                    jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                pc = pc + jump_to
+                target = pc + ops[1] + 1
+                if target <= pc:
+                    pc = target
+                    jitdriver.can_enter_jit(
+                        pc=pc, func=func, self=self, frame=frame)
+                    continue
+                pc = target
+                continue
             elif opcode == OpCode.JUMP_TRUE:
-                jump_to = ops[1]
                 condition_result = frame.stack_pop()
-
                 assert isinstance(condition_result, Boolean)
-                result = condition_result.get_value()
 
-                if result == False:
-                    new_pc = pc + jump_to
-                    if new_pc < pc:
-                        jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                    pc = pc + jump_to
+                if not condition_result.get_value():
+                    target = pc + ops[1] + 1
+                    if target <= pc:
+                        pc = target
+                        jitdriver.can_enter_jit(
+                            pc=pc, func=func, self=self, frame=frame)
+                        continue
+                    pc = target
+                    continue
             elif opcode == OpCode.PRINT:
                 os.write(1, frame.stack_pop().get_string())
             elif opcode == OpCode.PRINTLN:
@@ -228,12 +233,9 @@ class VM(object):
             elif opcode == OpCode.STORE_TO_ARRAY:
                 var = frame.stack_pop()
                 assert isinstance(var, Array)
-                print var.get_string()
                 idx = frame.stack_pop()
                 assert isinstance(idx, Integer)
-                print idx.get_string()
                 val = frame.stack_pop()
-                print val.get_string()
                 var.set_value_at(idx.value, val)
                 frame.stack_push(var)
             elif opcode == OpCode.MAKE_OBJECT:
@@ -284,8 +286,6 @@ class VM(object):
             elif opcode == OpCode.POP:
                 frame.stack_pop()
 
-            last_pc = pc
-            last_func = frame.func
             pc += 1
 
     def invoke_call(self, frame):

@@ -1,0 +1,18 @@
+Direct reference
+world
+{1,world,null}
+{1,hello,{1,world,null}}
+{1,asdf,null}
+{1,hello,{1,asdf,null}}
+something
+{1,something,null}
+{1,hello,{1,something,null}}
+Copying values
+world
+{1,world,null}
+{1,hello,{1,world,null}}
+{1,asdf,null}
+{1,hello,{1,world,null}}
+something
+{1,asdf,null}
+{1,hello,{1,something,null}}

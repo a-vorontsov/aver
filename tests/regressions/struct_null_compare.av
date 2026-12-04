@@ -1,0 +1,6 @@
+// Struct values can be compared with null.
+struct Foo { a : int; }
+func main() void {
+    let n = Foo{ a = 1; };
+    if (n != null) { println "set"; }
+}

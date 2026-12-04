@@ -1,0 +1,2 @@
+// print and println must appear in program order.
+func main() void { print "a"; println "b"; print "c"; println "d"; }
