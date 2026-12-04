@@ -41,6 +41,10 @@ type instruction =
   | NOT
   | JUMP_IF_FALSE_OR_POP of int
   | JUMP_IF_TRUE_OR_POP of int
+  (* Placeholders for break/continue, replaced by JUMPs when the enclosing
+     loop is generated; never emitted. *)
+  | BREAK
+  | CONTINUE
 
 type bytecode = instruction list
 
@@ -103,3 +107,4 @@ let as_string = function
   | NOT -> "39"
   | JUMP_IF_FALSE_OR_POP i -> sprintf "40\t%d" i
   | JUMP_IF_TRUE_OR_POP i -> sprintf "41\t%d" i
+  | BREAK | CONTINUE -> failwith "code generation: unresolved break/continue"

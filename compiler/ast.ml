@@ -60,6 +60,8 @@ and stmt =
   | Call of loc * string * Types.type_expr option * expr list
   | Return of loc * expr
   | Pass of loc
+  | Break of loc
+  | Continue of loc
 
 and block = stmt list
 

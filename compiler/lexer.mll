@@ -60,6 +60,8 @@ rule read_token =
   | "if" { IF }
   | "else" { ELSE }
   | "pass" { PASS }
+  | "break" { BREAK }
+  | "continue" { CONTINUE }
   | "func" { FUNC }
   | "return" { RETURN }
   | "int" { T_INT }

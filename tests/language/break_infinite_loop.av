@@ -1,0 +1,18 @@
+// An infinite loop left with break, followed by more code.
+func first_power_over(base int, limit int) int {
+    let p = 1;
+    for (;;) {
+        p = p * base;
+        if (p > limit) { break; }
+    }
+    return p;
+}
+func main() void {
+    let i = 0;
+    while (true) {
+        i = i + 1;
+        if (i == 4) { break; }
+    }
+    println i;
+    println first_power_over(3, 100);
+}

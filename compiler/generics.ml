@@ -118,7 +118,7 @@ and type_generics_usage_stmt stmt maybe_in_generic_structure =
           else r
       | Return (_, expr) ->
           type_generics_usage_expr expr maybe_in_generic_structure
-      | Pass _ -> Ok () )
+      | Pass _ | Break _ | Continue _ -> Ok () )
 
 and type_generics_usage_expr expr maybe_in_generic_structure =
   match maybe_in_generic_structure with

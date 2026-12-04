@@ -1,0 +1,7 @@
+// expect-error: does not return a value on every path
+// A loop without a condition that contains a break can finish, so it does
+// not count as returning.
+func f() int {
+    for (;;) { break; }
+}
+func main() void { println f(); }

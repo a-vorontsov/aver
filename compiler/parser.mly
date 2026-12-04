@@ -19,7 +19,7 @@
 %token LET
 %token PRINT PRINTLN INPUT
 %token IF ELSE
-%token PASS
+%token PASS BREAK CONTINUE
 %token WHILE FOR
 %token FUNC RETURN STRUCT NULL
 %token TRUE FALSE NOT
@@ -144,6 +144,8 @@ single_line_statement:
     | r = return { r }
 
     | p = pass { p }
+    | BREAK { Break $startpos }
+    | CONTINUE { Continue $startpos }
 
     | f = function_call { f }
 

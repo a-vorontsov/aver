@@ -68,6 +68,8 @@ and t_stmt =
   | TCall of loc * t_function_call
   | TReturn of loc * t_expr * Types.type_expr
   | TPass of loc
+  | TBreak of loc
+  | TContinue of loc
 
 and t_block = t_stmt list
 

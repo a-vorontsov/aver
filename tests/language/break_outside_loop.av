@@ -1,0 +1,2 @@
+// expect-error: break outside of a loop
+func main() void { if (true) { break; } }

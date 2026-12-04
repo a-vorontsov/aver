@@ -12,6 +12,7 @@ type ctx = {
   funcs : Ast.func list;
   structs : Ast._struct list;
   return_type : type_expr; (* of the function being checked *)
+  in_loop : bool; (* break and continue are allowed *)
 }
 
 (* Variables in scope: each block works on a copy, so its declarations are
@@ -301,14 +302,14 @@ let rec type_stmt ctx env stmt =
           Option.map (type_block ctx env) else_block )
   | While (loc, cond, body) ->
       let typed_cond = type_condition ~loc ctx env cond in
-      TWhile (loc, typed_cond, T_void, type_block ctx env body)
+      TWhile (loc, typed_cond, T_void, type_block { ctx with in_loop = true } env body)
   | For (loc, init, cond, update, body) ->
       (* The loop has its own scope (for the init variable); the body is a
          further nested scope. *)
       let env = Hashtbl.copy env in
       let typed_init = Option.map (type_stmt ctx env) init in
       let typed_cond = Option.map (type_condition ~loc ctx env) cond in
-      let typed_body = type_block ctx env body in
+      let typed_body = type_block { ctx with in_loop = true } env body in
       let typed_update = Option.map (type_stmt ctx env) update in
       TFor (loc, typed_init, typed_cond, typed_update, typed_body)
   | Call (loc, name, type_param, args) ->
@@ -322,6 +323,12 @@ let rec type_stmt ctx env stmt =
           (type_to_string t);
       TReturn (loc, typed, t)
   | Pass loc -> TPass loc
+  | Break loc ->
+      if not ctx.in_loop then error ~loc "break outside of a loop";
+      TBreak loc
+  | Continue loc ->
+      if not ctx.in_loop then error ~loc "continue outside of a loop";
+      TContinue loc
 
 and type_printable ~loc ctx env e =
   let typed, t = type_expr ctx env e in
@@ -344,15 +351,25 @@ let rec block_returns block = List.exists stmt_returns block
 and stmt_returns = function
   | Ast.Return _ -> true
   | If (_, _, then_block, Some else_block) -> block_returns then_block && block_returns else_block
-  (* There is no break, so a loop without an exit condition can only be left
-     by returning. *)
-  | For (_, _, None, _, _) | While (_, Bool (_, true), _) -> true
+  (* A loop without an exit condition can only be left by returning, unless
+     it contains a break of its own. *)
+  | For (_, _, None, _, body) | While (_, Bool (_, true), body) -> not (block_breaks body)
+  | _ -> false
+
+(* Can the block break out of the loop it is directly in? Breaks inside
+   nested loops belong to those loops. *)
+and block_breaks block = List.exists stmt_breaks block
+
+and stmt_breaks = function
+  | Ast.Break _ -> true
+  | If (_, _, then_block, else_block) ->
+      block_breaks then_block || Option.fold ~none:false ~some:block_breaks else_block
   | _ -> false
 
 (* --- Definitions -------------------------------------------------------- *)
 
 let type_func funcs structs (Ast.Func (loc, name, _, return_type, params, body)) =
-  let ctx = { funcs; structs; return_type } in
+  let ctx = { funcs; structs; return_type; in_loop = false } in
   check_type ~loc ctx return_type;
   let env = Hashtbl.create 16 in
   List.iter
@@ -367,7 +384,7 @@ let type_func funcs structs (Ast.Func (loc, name, _, return_type, params, body))
   TFunc (loc, name, return_type, params, typed_body)
 
 let type_struct funcs structs (Ast.Struct (loc, name, generic, fields)) =
-  let ctx = { funcs; structs; return_type = T_void } in
+  let ctx = { funcs; structs; return_type = T_void; in_loop = false } in
   let seen = Hashtbl.create 8 in
   let typed_fields =
     List.map

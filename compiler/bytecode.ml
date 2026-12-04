@@ -145,6 +145,18 @@ and gen_call vars name args =
   List.concat_map (gen_expr vars) (List.rev args)
   @ [ CALL (function_id name, List.length args) ]
 
+(* Replace the BREAK/CONTINUE placeholders left in a loop body by jumps.
+   Targets are positions relative to the start of [body]. Nested loops have
+   already resolved their own placeholders. *)
+let resolve_loop_jumps body ~break_target ~continue_target =
+  List.mapi
+    (fun i instruction ->
+      match instruction with
+      | BREAK -> JUMP (break_target - i - 1)
+      | CONTINUE -> JUMP (continue_target - i - 1)
+      | other -> other)
+    body
+
 let rec gen_stmt vars = function
   | TDeclare (_, (name, t, init)) ->
       let value = match init with Some e -> gen_expr vars e | None -> [ default_value t ] in
@@ -177,12 +189,16 @@ let rec gen_stmt vars = function
           @ [ JUMP (List.length else_code) ]
           @ else_code)
   | TWhile (_, cond, _, body) ->
-      let cond_code = gen_expr vars cond in
+      (* test: cond; JUMP_TRUE end; body; JUMP test; end: *)
+      (* break goes past the final JUMP; continue goes back to the test. *)
       let body_code = gen_block vars body in
-      cond_code
-      @ [ JUMP_TRUE (List.length body_code + 1) ]
-      @ body_code
-      @ [ JUMP (-(List.length cond_code + List.length body_code + 2)) ]
+      let body_length = List.length body_code in
+      let test_code = gen_expr vars cond @ [ JUMP_TRUE (body_length + 1) ] in
+      let body_code =
+        resolve_loop_jumps body_code ~break_target:(body_length + 1)
+          ~continue_target:(-List.length test_code)
+      in
+      test_code @ body_code @ [ JUMP (-(List.length test_code + List.length body_code + 1)) ]
   | TFor (_, init, cond, update, body) ->
       (* init; test: [cond; JUMP_TRUE end]; body; update; JUMP test; end: *)
       Table.enter vars;
@@ -190,6 +206,11 @@ let rec gen_stmt vars = function
       let body_code = gen_block vars body in
       let update_code = Option.fold ~none:[] ~some:(gen_stmt vars) update in
       let loop_length = List.length body_code + List.length update_code in
+      (* break goes past the final JUMP; continue runs the update. *)
+      let body_code =
+        resolve_loop_jumps body_code ~break_target:(loop_length + 1)
+          ~continue_target:(List.length body_code)
+      in
       let test_code =
         match cond with
         | Some c -> gen_expr vars c @ [ JUMP_TRUE (loop_length + 1) ]
@@ -202,6 +223,8 @@ let rec gen_stmt vars = function
       gen_call vars name args @ if t = T_void then [] else [ POP ]
   | TReturn (_, e, _) -> gen_expr vars e @ [ RETURN ]
   | TPass _ -> []
+  | TBreak _ -> [ BREAK ]
+  | TContinue _ -> [ CONTINUE ]
 
 and gen_block vars block =
   Table.enter vars;
