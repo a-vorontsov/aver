@@ -8,3 +8,4 @@ logfile*
 *.avb
 .env
 _opam
+*.pyc

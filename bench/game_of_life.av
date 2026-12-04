@@ -1,0 +1,43 @@
+// Conway's Game of Life on a 128x128 wrapping grid, 500 generations from an
+// R-pentomino. Stresses 2D bool arrays and neighbour loops.
+func live_neighbours(g bool[][], size int, r int, c int) int {
+    let count = 0;
+    for (let dr = size - 1; dr <= size + 1; dr = dr + 1) {
+        for (let dc = size - 1; dc <= size + 1; dc = dc + 1) {
+            if (dr != size || dc != size) {
+                if (g[(r + dr) % size][(c + dc) % size]) { count = count + 1; }
+            }
+        }
+    }
+    return count;
+}
+
+func step(g bool[][], next bool[][], size int) void {
+    for (let r = 0; r < size; r = r + 1) {
+        for (let c = 0; c < size; c = c + 1) {
+            let n = live_neighbours(g, size, r, c);
+            next[r][c] = n == 3 || (g[r][c] && n == 2);
+        }
+    }
+}
+
+func main() void {
+    let size = 128;
+    let g = bool[128][128];
+    let next = bool[128][128];
+    // R-pentomino in the middle.
+    g[63][64] = true; g[63][65] = true;
+    g[64][63] = true; g[64][64] = true;
+    g[65][64] = true;
+    for (let gen = 0; gen < 250; gen = gen + 1) {
+        step(g, next, size);
+        step(next, g, size);
+    }
+    let alive = 0;
+    for (let r = 0; r < size; r = r + 1) {
+        for (let c = 0; c < size; c = c + 1) {
+            if (g[r][c]) { alive = alive + 1; }
+        }
+    }
+    println alive;
+}

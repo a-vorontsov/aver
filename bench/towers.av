@@ -1,0 +1,60 @@
+// Are We Fast Yet Towers: solve Towers of Hanoi with 14 disks, repeatedly.
+// Stresses linked structs and recursion. Aver has no arrays of structs, so
+// the three piles are struct fields selected by index.
+struct TowerDisk { size : int; next : TowerDisk; }
+struct Piles { a : TowerDisk; b : TowerDisk; c : TowerDisk; moves : int; }
+
+func get_pile(p Piles, i int) TowerDisk {
+    if (i == 0) { return p.a; }
+    if (i == 1) { return p.b; }
+    return p.c;
+}
+
+func set_pile(p Piles, i int, d TowerDisk) void {
+    if (i == 0) { p.a = d; } else { if (i == 1) { p.b = d; } else { p.c = d; } }
+}
+
+func push_disk(p Piles, disk TowerDisk, pile int) void {
+    let top = get_pile(p, pile);
+    if (top != null && disk.size >= top.size) { println "Cannot put a big disk on a smaller one"; }
+    disk.next = top;
+    set_pile(p, pile, disk);
+}
+
+func pop_disk_from(p Piles, pile int) TowerDisk {
+    let top = get_pile(p, pile);
+    set_pile(p, pile, top.next);
+    top.next = null;
+    return top;
+}
+
+func move_top_disk(p Piles, from int, to int) void {
+    push_disk(p, pop_disk_from(p, from), to);
+    p.moves = p.moves + 1;
+}
+
+func build_tower_at(p Piles, pile int, disks int) void {
+    for (let i = disks; i >= 0; i = i - 1) { push_disk(p, TowerDisk{ size = i; }, pile); }
+}
+
+func move_disks(p Piles, disks int, from int, to int) void {
+    if (disks == 1) {
+        move_top_disk(p, from, to);
+    } else {
+        let other = 3 - from - to;
+        move_disks(p, disks - 1, from, other);
+        move_top_disk(p, from, to);
+        move_disks(p, disks - 1, other, to);
+    }
+}
+
+func main() void {
+    let total = 0;
+    for (let i = 0; i < 2000; i = i + 1) {
+        let p = Piles{ moves = 0; };
+        build_tower_at(p, 0, 13);
+        move_disks(p, 13, 0, 1);
+        total = total + p.moves;
+    }
+    println total;
+}

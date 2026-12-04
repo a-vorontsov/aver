@@ -79,6 +79,34 @@ This builds the compiler and runs `tests/run_tests.py`, which compiles every `.a
 - `tests/known_failures.txt` lists tests that currently fail (`xfail`) or are skipped. A listed test that starts passing fails the run, so remove its entry once the bug is fixed.
 - `python3 tests/run_tests.py -k <substring> -v` runs a subset; `--update` rewrites `.out` files from actual output; `AVER_VM_DIR=<dir>` runs another copy of the VM sources, and `AVER_VM_BIN=bin/aver` runs the suite against a translated VM binary.
 
+## Benchmarks
+
+```sh
+make jit install   # the benchmarks need a translated VM in bin/
+make bench
+```
+
+`bench/` holds 19 programs, each tuned to run for roughly 0.5–1.5 s on the JIT build:
+
+- From the Computer Language Benchmarks Game: `binary_trees`, `fannkuch`, `nbody`, `spectral_norm`.
+- From Are We Fast Yet: `list`, `permute`, `queens`, `towers`.
+- Classic: `ackermann`, `game_of_life`, `interpreter` (a register machine written in Aver), `mandelbrot`, `matrix_multiply`, `quicksort`, `sieve`, `tak`.
+- Microbenchmarks: `call_overhead`, `field_updates`, `loop_arith`.
+
+Where Aver lacks a feature, the programs work around it (Newton's method for `sqrt`, float counters instead of int-to-float conversion, separate variables instead of arrays of structs); each file's header comment says how. Every program has an expected `.out` file and a Python version in `bench/python/` that prints exactly the same output, for comparison runs.
+
+`bench/run_bench.py` checks each program's output, does one untimed warm-up run, then reports the median wall time and peak memory of `-n` timed runs (default 5). Times cover the whole process, including startup and JIT warm-up.
+
+```sh
+python3 bench/run_bench.py --vm bin/aver --vm bin/aver-nojit   # compare builds
+python3 bench/run_bench.py --python pypy --python python3      # add Python baselines
+python3 bench/run_bench.py -k nbody --jit-stats                # traces, loops, aborts
+python3 bench/run_bench.py --json before.json                  # save results ...
+python3 bench/run_bench.py --baseline before.json              # ... and compare later
+```
+
+With `--baseline`, a benchmark more than 10% slower (`--threshold`), or with more JIT aborts than before, counts as a regression and the runner exits with status 1. `make bench BENCH_ARGS="..."` passes options through.
+
 ## Usage
 
 Compile a `.av` file into bytecode by running the following command:

@@ -1,0 +1,30 @@
+// Mandelbrot set: count the points of a 2000x2000 grid that stay bounded
+// for 50 iterations. Stresses float arithmetic in tight loops. (Counts
+// points rather than writing a bitmap; Aver has no bitwise operators.)
+func main() void {
+    let size = 2000;
+    let fsize = 2000.0;
+    let inside = 0;
+    let fy = 0.0;
+    for (let y = 0; y < size; y = y + 1) {
+        let ci = 2.0 * fy / fsize - 1.0;
+        let fx = 0.0;
+        for (let x = 0; x < size; x = x + 1) {
+            let cr = 2.0 * fx / fsize - 1.5;
+            let zr = 0.0;
+            let zi = 0.0;
+            let escaped = false;
+            for (let i = 0; i < 50; i = i + 1) {
+                let tr = zr * zr - zi * zi + cr;
+                let ti = 2.0 * zr * zi + ci;
+                zr = tr;
+                zi = ti;
+                if (zr * zr + zi * zi > 4.0) { escaped = true; break; }
+            }
+            if (!escaped) { inside = inside + 1; }
+            fx = fx + 1.0;
+        }
+        fy = fy + 1.0;
+    }
+    println inside;
+}

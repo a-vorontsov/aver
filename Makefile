@@ -1,6 +1,6 @@
 default: build
 
-.PHONY: compiler vm test
+.PHONY: compiler vm test bench
 .SILENT: clean
 
 build: compiler vm
@@ -16,6 +16,9 @@ jit: compiler
 
 test: compiler
 	@python3 tests/run_tests.py
+
+bench: compiler
+	@python3 bench/run_bench.py $(BENCH_ARGS)
 
 install:
 	@cd compiler && make install

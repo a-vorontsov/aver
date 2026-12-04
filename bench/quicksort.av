@@ -1,0 +1,41 @@
+// Quicksort 2,000,000 pseudo-random ints (linear congruential generator),
+// then verify the order. Stresses int array reads/writes and recursion.
+func quicksort(a int[], lo int, hi int) void {
+    if (lo < hi) {
+        let pivot = a[(lo + hi) / 2];
+        let i = lo;
+        let j = hi;
+        while (i <= j) {
+            while (a[i] < pivot) { i = i + 1; }
+            while (a[j] > pivot) { j = j - 1; }
+            if (i <= j) {
+                let t = a[i];
+                a[i] = a[j];
+                a[j] = t;
+                i = i + 1;
+                j = j - 1;
+            }
+        }
+        quicksort(a, lo, j);
+        quicksort(a, i, hi);
+    }
+}
+
+func main() void {
+    let n = 2000000;
+    let a = int[2000000];
+    let seed = 42;
+    for (let i = 0; i < n; i = i + 1) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        a[i] = seed % 1000000;
+    }
+    quicksort(a, 0, n - 1);
+    let sorted = true;
+    for (let i = 1; i < n; i = i + 1) {
+        if (a[i - 1] > a[i]) { sorted = false; }
+    }
+    println sorted;
+    println a[0];
+    println a[n / 2];
+    println a[n - 1];
+}

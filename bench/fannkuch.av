@@ -1,0 +1,50 @@
+// Benchmarks Game fannkuch-redux (n = 10): flip prefixes of every
+// permutation. Stresses small int arrays and tight loops.
+func main() void {
+    let n = 10;
+    let perm = int[10];
+    let perm1 = int[10];
+    let count = int[10];
+    for (let i = 0; i < n; i = i + 1) { perm1[i] = i; }
+    let max_flips = 0;
+    let checksum = 0;
+    let perm_count = 0;
+    let r = n;
+    while (true) {
+        while (r != 1) { count[r - 1] = r; r = r - 1; }
+        for (let i = 0; i < n; i = i + 1) { perm[i] = perm1[i]; }
+        let flips = 0;
+        let k = perm[0];
+        while (k != 0) {
+            let lo = 0;
+            let hi = k;
+            while (lo < hi) {
+                let t = perm[lo];
+                perm[lo] = perm[hi];
+                perm[hi] = t;
+                lo = lo + 1;
+                hi = hi - 1;
+            }
+            flips = flips + 1;
+            k = perm[0];
+        }
+        if (flips > max_flips) { max_flips = flips; }
+        if (perm_count % 2 == 0) { checksum = checksum + flips; } else { checksum = checksum - flips; }
+
+        // Advance to the next permutation.
+        let done = false;
+        while (true) {
+            if (r == n) { done = true; break; }
+            let perm0 = perm1[0];
+            for (let i = 0; i < r; i = i + 1) { perm1[i] = perm1[i + 1]; }
+            perm1[r] = perm0;
+            count[r] = count[r] - 1;
+            if (count[r] > 0) { break; }
+            r = r + 1;
+        }
+        if (done) { break; }
+        perm_count = perm_count + 1;
+    }
+    println checksum;
+    print "Pfannkuchen("; print n; print ") = "; println max_flips;
+}

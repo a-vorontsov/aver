@@ -1,0 +1,8 @@
+// Microbenchmark: 200M calls to a small non-recursive function.
+func add(a int, b int) int { return a + b; }
+
+func main() void {
+    let sum = 0;
+    for (let i = 0; i < 200000000; i = i + 1) { sum = add(sum, i); }
+    println sum;
+}
