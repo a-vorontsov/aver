@@ -1,0 +1,32 @@
+// Are We Fast Yet Permute: generate all permutations of six elements by
+// swapping, repeatedly. Stresses recursion and int array access via a struct.
+struct PermState { count : int; v : int[]; }
+
+func swap(s PermState, i int, j int) void {
+    let tmp = s.v[i];
+    s.v[i] = s.v[j];
+    s.v[j] = tmp;
+}
+
+func permute(s PermState, n int) void {
+    s.count = s.count + 1;
+    if (n != 0) {
+        let n1 = n - 1;
+        permute(s, n1);
+        for (let i = n1; i >= 0; i = i - 1) {
+            swap(s, n1, i);
+            permute(s, n1);
+            swap(s, n1, i);
+        }
+    }
+}
+
+func main() void {
+    let total = 0;
+    for (let i = 0; i < 10000; i = i + 1) {
+        let s = PermState{ count = 0; v = int[6]; };
+        permute(s, 6);
+        total = total + s.count;
+    }
+    println total;
+}

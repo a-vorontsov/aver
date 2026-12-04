@@ -1,0 +1,3 @@
+// expect-exit: 3
+// expect-stderr: array index 5 out of bounds (length 2)
+func main() void { let a = [1, 2]; println a[5]; }

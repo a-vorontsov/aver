@@ -1,0 +1,4 @@
+// expect-error: return
+// A non-void function must return on every path.
+func f(x int) int { if (x > 0) { return 1; } }
+func main() void { println f(0) + 1; }

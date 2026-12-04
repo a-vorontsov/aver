@@ -1,0 +1,28 @@
+// else if chains: with and without a final else, nested inside loops, and
+// in a value-returning function where every branch returns.
+func classify(n int) string {
+    if (n < 0) {
+        return "negative";
+    } else if (n == 0) {
+        return "zero";
+    } else if (n < 10) {
+        return "small";
+    } else {
+        return "large";
+    }
+}
+
+func main() void {
+    for (let i = -1; i <= 11; i = i + 6) { println classify(i); }
+
+    // No final else: nothing runs when no condition holds.
+    for (let i = 0; i < 4; i = i + 1) {
+        if (i == 1) { println "one"; } else if (i == 2) { println "two"; }
+    }
+
+    // Each branch has its own scope.
+    let x = 7;
+    if (x > 10) { let label = "big"; println label; }
+    else if (x > 5) { let label = "medium"; println label; }
+    else { let label = "small"; println label; }
+}

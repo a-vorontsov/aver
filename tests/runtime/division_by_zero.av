@@ -1,0 +1,4 @@
+// expect-exit: 3
+// expect-stderr: Runtime error: division by zero
+// Output written before the error is still flushed.
+func main() void { let z = 0; println "before"; println 1 / z; }

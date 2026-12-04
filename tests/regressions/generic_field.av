@@ -1,0 +1,4 @@
+// Fields of an instantiated generic struct have the instantiated type.
+struct Box~T~ { v : T; }
+func id~T~(x T) T { return x; }
+func main() void { let b = Box~int~{ v = 3; }; let y int = b.v; println id~int~(y); }

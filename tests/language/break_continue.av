@@ -1,0 +1,41 @@
+// break leaves the innermost loop; continue skips to the next iteration
+// (in a for loop the update still runs).
+func main() void {
+    for (let i = 0; i < 10; i = i + 1) {
+        if (i % 2 == 0) { continue; }
+        if (i > 7) { break; }
+        print i;
+    }
+    println "";
+
+    let n = 0;
+    while (n < 10) {
+        n = n + 1;
+        if (n == 3) { continue; }
+        if (n == 6) { break; }
+        print n;
+    }
+    println "";
+
+    // break only leaves the inner loop.
+    for (let row = 0; row < 3; row = row + 1) {
+        for (let col = 0; col < 10; col = col + 1) {
+            if (col > row) { break; }
+            print col;
+        }
+        println "|";
+    }
+
+    // continue in a nested while goes back to that loop's condition.
+    let outer = 0;
+    while (outer < 2) {
+        outer = outer + 1;
+        let inner = 0;
+        while (inner < 4) {
+            inner = inner + 1;
+            if (inner == 2) { continue; }
+            print inner;
+        }
+        println "";
+    }
+}

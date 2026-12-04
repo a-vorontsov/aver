@@ -1,0 +1,10 @@
+# Tests that are expected to fail (xfail) or are not run (skip).
+# Format: <path relative to repo root> xfail|skip: <reason>
+#
+# An xfail test that starts passing fails the run as XPASS: delete its line.
+# Group entries by the bug that blocks them.
+
+# --- Too slow to run on the untranslated VM (both pass on the JIT binary:
+#     AVER_VM_BIN=bin/aver python3 tests/run_tests.py <path>).
+examples/while.av skip: ~1e9 loop iterations
+examples/linked_list/int.av skip: 10001-element list with quadratic inserts (~5 min)

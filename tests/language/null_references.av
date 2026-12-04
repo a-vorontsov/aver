@@ -1,0 +1,18 @@
+// null can be passed, returned, stored and compared wherever a struct or
+// array is expected.
+struct Node { v : int; next : Node; }
+func find(n Node, v int) Node {
+    while (n != null) {
+        if (n.v == v) { return n; }
+        n = n.next;
+    }
+    return null;
+}
+func main() void {
+    let list = Node{ v = 1; next = Node{ v = 2; next = null; }; };
+    let found = find(list, 2);
+    println found.v;
+    println find(list, 3) == null;
+    let empty int[] = null;
+    println empty == null;
+}

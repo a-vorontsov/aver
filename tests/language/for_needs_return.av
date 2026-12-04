@@ -1,0 +1,6 @@
+// expect-error: does not return a value on every path
+// A loop with a condition may finish, so a return is still needed after it.
+func f(n int) int {
+    for (let i = 0; i < n; i = i + 1) { if (i == 3) { return i; } }
+}
+func main() void { println f(5); }

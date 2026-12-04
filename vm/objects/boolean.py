@@ -1,5 +1,5 @@
 from primitive_object import PrimitiveObject
-from null import Null
+import null
 
 
 class Boolean(PrimitiveObject):
@@ -9,29 +9,36 @@ class Boolean(PrimitiveObject):
     def __init__(self, value):
         self.value = value
 
+    def type_name(self):
+        return "bool"
+
     def get_value(self):
         return self.value
 
     def get_string(self):
         return "true" if self.value else "false"
 
-    def pprint(self):
-        print self.get_string()
+    def _rhs(self, rhs, op):
+        if not isinstance(rhs, Boolean):
+            raise self.operand_error(op, rhs)
+        return rhs.value
 
     def eq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
-        if isinstance(rhs, Null):
-            return False
-        else:
-            assert isinstance(rhs, Boolean)
-            result = self.value == rhs.value
-            return result
+        if isinstance(rhs, null.Null):
+            return FALSE
+        return wrap_bool(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
-        if isinstance(rhs, Null):
-            return True
-        else:
-            assert isinstance(rhs, Boolean)
-            result = self.value != rhs.value
-            return result
+        if isinstance(rhs, null.Null):
+            return TRUE
+        return wrap_bool(self.value != self._rhs(rhs, "!="))
+
+
+# Shared instances: comparisons and bool arrays return these instead of
+# allocating a new Boolean each time.
+TRUE = Boolean(True)
+FALSE = Boolean(False)
+
+
+def wrap_bool(value):
+    return TRUE if value else FALSE

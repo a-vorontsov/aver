@@ -1,0 +1,2 @@
+// expect-error: continue outside of a loop
+func main() void { continue; }

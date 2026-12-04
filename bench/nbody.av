@@ -1,0 +1,115 @@
+// Benchmarks Game n-body: simulate the Jovian planets. Stresses float
+// arithmetic on struct fields. Aver has no arrays of structs, so the five
+// bodies are separate variables, and no sqrt builtin, so it uses Newton's
+// method (a large share of the runtime, unlike other languages' versions).
+struct Body {
+    x : float; y : float; z : float;
+    vx : float; vy : float; vz : float;
+    mass : float;
+}
+
+func sqrt(x float) float {
+    if (x == 0.0) { return 0.0; }
+    let g = x;
+    for (let i = 0; i < 40; i = i + 1) { g = (g + x / g) / 2.0; }
+    return g;
+}
+
+func interact(a Body, b Body, dt float) void {
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    let dz = a.z - b.z;
+    let d2 = dx * dx + dy * dy + dz * dz;
+    let mag = dt / (d2 * sqrt(d2));
+    let bm = b.mass * mag;
+    a.vx = a.vx - dx * bm;
+    a.vy = a.vy - dy * bm;
+    a.vz = a.vz - dz * bm;
+    let am = a.mass * mag;
+    b.vx = b.vx + dx * am;
+    b.vy = b.vy + dy * am;
+    b.vz = b.vz + dz * am;
+}
+
+func move(b Body, dt float) void {
+    b.x = b.x + dt * b.vx;
+    b.y = b.y + dt * b.vy;
+    b.z = b.z + dt * b.vz;
+}
+
+func advance(s Body, j Body, sa Body, u Body, ne Body, dt float) void {
+    interact(s, j, dt); interact(s, sa, dt); interact(s, u, dt); interact(s, ne, dt);
+    interact(j, sa, dt); interact(j, u, dt); interact(j, ne, dt);
+    interact(sa, u, dt); interact(sa, ne, dt);
+    interact(u, ne, dt);
+    move(s, dt); move(j, dt); move(sa, dt); move(u, dt); move(ne, dt);
+}
+
+func kinetic(b Body) float {
+    return 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz);
+}
+
+func potential(a Body, b Body) float {
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    let dz = a.z - b.z;
+    return a.mass * b.mass / sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+func energy(s Body, j Body, sa Body, u Body, ne Body) float {
+    let e = 0.0;
+    e = e + kinetic(s);
+    e = e - potential(s, j); e = e - potential(s, sa); e = e - potential(s, u); e = e - potential(s, ne);
+    e = e + kinetic(j);
+    e = e - potential(j, sa); e = e - potential(j, u); e = e - potential(j, ne);
+    e = e + kinetic(sa);
+    e = e - potential(sa, u); e = e - potential(sa, ne);
+    e = e + kinetic(u);
+    e = e - potential(u, ne);
+    e = e + kinetic(ne);
+    return e;
+}
+
+func main() void {
+    let pi = 3.141592653589793;
+    let solar_mass = 4.0 * pi * pi;
+    let days = 365.24;
+    let sun = Body{ x = 0.0; y = 0.0; z = 0.0; vx = 0.0; vy = 0.0; vz = 0.0; mass = solar_mass; };
+    let jupiter = Body{
+        x = 4.84143144246472090; y = -1.16032004402742839; z = -0.103622044471123109;
+        vx = 0.00166007664274403694 * days; vy = 0.00769901118419740425 * days;
+        vz = -0.0000690460016972063023 * days; mass = 0.000954791938424326609 * solar_mass;
+    };
+    let saturn = Body{
+        x = 8.34336671824457987; y = 4.12479856412430479; z = -0.403523417114321381;
+        vx = -0.00276742510726862411 * days; vy = 0.00499852801234917238 * days;
+        vz = 0.0000230417297573763929 * days; mass = 0.000285885980666130812 * solar_mass;
+    };
+    let uranus = Body{
+        x = 12.8943695621391310; y = -15.1111514016986312; z = -0.223307578892655734;
+        vx = 0.00296460137564761618 * days; vy = 0.00237847173959480950 * days;
+        vz = -0.0000296589568540237556 * days; mass = 0.0000436624404335156298 * solar_mass;
+    };
+    let neptune = Body{
+        x = 15.3796971148509165; y = -25.9193146099879641; z = 0.179258772950371181;
+        vx = 0.00268067772490389322 * days; vy = 0.00162824170038242295 * days;
+        vz = -0.0000951592254519715870 * days; mass = 0.0000515138902046611451 * solar_mass;
+    };
+
+    // Offset the sun's momentum so the system's total momentum is zero.
+    let px = sun.vx * sun.mass + jupiter.vx * jupiter.mass + saturn.vx * saturn.mass
+        + uranus.vx * uranus.mass + neptune.vx * neptune.mass;
+    let py = sun.vy * sun.mass + jupiter.vy * jupiter.mass + saturn.vy * saturn.mass
+        + uranus.vy * uranus.mass + neptune.vy * neptune.mass;
+    let pz = sun.vz * sun.mass + jupiter.vz * jupiter.mass + saturn.vz * saturn.mass
+        + uranus.vz * uranus.mass + neptune.vz * neptune.mass;
+    sun.vx = (0.0 - px) / solar_mass;
+    sun.vy = (0.0 - py) / solar_mass;
+    sun.vz = (0.0 - pz) / solar_mass;
+
+    println energy(sun, jupiter, saturn, uranus, neptune);
+    for (let i = 0; i < 200000; i = i + 1) {
+        advance(sun, jupiter, saturn, uranus, neptune, 0.01);
+    }
+    println energy(sun, jupiter, saturn, uranus, neptune);
+}

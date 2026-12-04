@@ -1,4 +1,5 @@
 from primitive_object import PrimitiveObject
+from boolean import wrap_bool, TRUE, FALSE
 from null import Null
 
 
@@ -9,34 +10,26 @@ class String(PrimitiveObject):
     def __init__(self, value):
         self.value = value
 
-    def get_value(self):
-        return self.value
+    def type_name(self):
+        return "string"
 
     def get_string(self):
         return self.value
 
-    def pprint(self):
-        print self.get_string()
+    def _rhs(self, rhs, op):
+        if not isinstance(rhs, String):
+            raise self.operand_error(op, rhs)
+        return rhs.value
 
     def add(self, rhs):
-        assert isinstance(rhs, String)
-        result = self.value + rhs.value
-        return String(str(result))
+        return String(self.value + self._rhs(rhs, "+"))
 
     def eq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
         if isinstance(rhs, Null):
-            return False
-        else:
-            assert isinstance(rhs, String)
-            result = self.value == rhs.value
-            return result
+            return FALSE
+        return wrap_bool(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
         if isinstance(rhs, Null):
-            return True
-        else:
-            assert isinstance(rhs, String)
-            result = self.value != rhs.value
-            return result
+            return TRUE
+        return wrap_bool(self.value != self._rhs(rhs, "!="))

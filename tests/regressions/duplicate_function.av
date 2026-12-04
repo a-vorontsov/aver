@@ -1,0 +1,4 @@
+// expect-error: f
+func f() int { return 1; }
+func f() string { return "s"; }
+func main() void { println f(); }

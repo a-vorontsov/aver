@@ -1,0 +1,8 @@
+// A for loop in a value-returning function, with an early return.
+func first_square_over(limit int) int {
+    for (let i = 0; i < 100; i = i + 1) {
+        if (i * i > limit) { return i; }
+    }
+    return -1;
+}
+func main() void { println first_square_over(50); println first_square_over(100000); }

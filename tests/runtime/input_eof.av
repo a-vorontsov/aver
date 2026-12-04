@@ -1,0 +1,3 @@
+// expect-exit: 3
+// expect-stderr: Runtime error: input: unexpected end of input
+func main() void { println input; }

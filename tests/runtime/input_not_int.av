@@ -1,0 +1,3 @@
+// expect-exit: 3
+// expect-stderr: Runtime error: input: 'abc' is not an integer
+func main() void { println input; }

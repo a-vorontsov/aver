@@ -1,0 +1,2 @@
+// A tab inside a string literal must survive the bytecode file.
+func main() void { println "a	b"; }

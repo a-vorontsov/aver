@@ -1,0 +1,3 @@
+// expect-error: LHS and RHS of binary operation do not match
+func bad~T~(x T) T { return x + 1; }
+func main() void { println bad~string~("s"); }

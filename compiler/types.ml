@@ -1,5 +1,5 @@
 type type_expr =
-  | T_any
+  | T_null
   | T_int
   | T_float
   | T_bool
@@ -13,12 +13,12 @@ type type_expr =
 let rec get_array_base_type t =
   match t with
   | T_array t' -> get_array_base_type t'
-  | T_any | T_int | T_float | T_bool | T_char | T_string | T_void | T_obj _
+  | T_null | T_int | T_float | T_bool | T_char | T_string | T_void | T_obj _
   | T_generic ->
       t
 
 let rec type_to_string = function
-  | T_any -> "any"
+  | T_null -> "null"
   | T_int -> "int"
   | T_float -> "float"
   | T_bool -> "bool"

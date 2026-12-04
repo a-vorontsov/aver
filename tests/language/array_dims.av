@@ -1,0 +1,9 @@
+// T[m][n] has m rows of n elements, and rows are independent arrays.
+func main() void {
+    let g = int[2][3];
+    g[0][1] = 5;
+    println g;
+    let row = g[1];
+    row[2] = 7;
+    println g;
+}

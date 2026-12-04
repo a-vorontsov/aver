@@ -1,0 +1,8 @@
+// Each `input` reads one line; a prompt printed first is flushed before reading.
+func main() void {
+    print "a? ";
+    let a = input;
+    print "b? ";
+    let b = input;
+    println a + b;
+}

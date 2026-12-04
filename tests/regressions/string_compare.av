@@ -1,0 +1,2 @@
+// expect-error: Unable to perform binary operation on given type
+func main() void { println "a" < "b"; }

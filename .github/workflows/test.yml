@@ -1,0 +1,74 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: make test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Changing any of these versions rebuilds the cached OCaml toolchain.
+      OCAML_VERSION: "5.5.2"
+      DUNE_VERSION: "3.25.0"
+      MENHIR_VERSION: "20260209"
+      OPAM_VERSION: "2.6.1"
+      OPAM_SHA256: "b533d393a6967150d6ef41cb3d71e147e93ecbabeb59e921aa412c0ae79ebe3d"
+      PYPY_VERSION: "7.3.18"
+    steps:
+      - uses: actions/checkout@v5
+
+      # The compiler needs OCaml with dune and menhir. The whole opam root,
+      # with all three installed, is cached; it is only built on a cache miss.
+      - name: Restore OCaml toolchain
+        id: opam-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.opam
+          key: opam-${{ runner.os }}-ubuntu-24.04-ocaml-${{ env.OCAML_VERSION }}-dune-${{ env.DUNE_VERSION }}-menhir-${{ env.MENHIR_VERSION }}-v1
+
+      - name: Build OCaml toolchain (cache miss only)
+        if: steps.opam-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/opam" \
+            "https://github.com/ocaml/opam/releases/download/${OPAM_VERSION}/opam-${OPAM_VERSION}-x86_64-linux"
+          echo "${OPAM_SHA256}  $RUNNER_TEMP/opam" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/opam"
+          OPAM="$RUNNER_TEMP/opam"
+          "$OPAM" init --bare --disable-sandboxing --no-setup --yes
+          "$OPAM" switch create default "ocaml-base-compiler.${OCAML_VERSION}" --yes
+          "$OPAM" install --switch=default --yes "dune.${DUNE_VERSION}" "menhir.${MENHIR_VERSION}"
+          "$OPAM" clean --download-cache --logs
+
+      # The switch's tools work without opam once they are on PATH.
+      - name: Add OCaml toolchain to PATH
+        run: |
+          echo "$HOME/.opam/default/bin" >> "$GITHUB_PATH"
+          "$HOME/.opam/default/bin/ocaml" -version
+          "$HOME/.opam/default/bin/dune" --version
+          "$HOME/.opam/default/bin/menhir" --version
+
+      # The tests run the VM untranslated, which needs a Python 2 interpreter
+      # (PyPy) and the RPython framework from the matching PyPy source.
+      - name: Set up PyPy 2.7
+        id: pypy
+        uses: actions/setup-python@v6
+        with:
+          python-version: pypy2.7-v${{ env.PYPY_VERSION }}
+
+      # Only rpython/ and the py library it imports are needed from the source.
+      - name: Fetch RPython
+        run: |
+          mkdir -p "$RUNNER_TEMP/pypy"
+          curl -sSfL "https://github.com/pypy/pypy/archive/refs/tags/release-pypy2.7-v${PYPY_VERSION}.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/pypy" --strip-components=1 --wildcards '*/rpython/*' '*/py/*'
+          echo "PYPY_SRC=$RUNNER_TEMP/pypy" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        env:
+          PYTHON: ${{ steps.pypy.outputs.python-path }}
+        run: make test

@@ -1,0 +1,2 @@
+// expect-error: Unable to find variable x
+func main() void { if (1 > 2) { let x = 1; } println x; }

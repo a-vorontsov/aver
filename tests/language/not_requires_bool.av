@@ -1,0 +1,2 @@
+// expect-error: Operand of ! must be bool, got int
+func main() void { println !1; }

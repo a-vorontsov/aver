@@ -1,0 +1,27 @@
+// Every part of the for header is optional.
+struct Counter { n : int; }
+func step(c Counter) void { c.n = c.n + 1; }
+func main() void {
+    let i = 0;
+    for (; i < 3; i = i + 1) { print i; }
+    println "";
+    for (let j = 0; j < 3;) { print j; j = j + 2; }
+    println "";
+    let c = Counter{ n = 0; };
+    for (c.n = 5; c.n < 8; step(c)) { print c.n; }
+    println "";
+    let arr = [0, 0, 0];
+    let k = -1;
+    for (; k < 2; arr[k] = k * k) { k = k + 1; }
+    println arr;
+    println count_to(4);
+}
+// A loop with no condition can only be left by return, so this function
+// returns on every path.
+func count_to(n int) int {
+    let i = 0;
+    for (;;) {
+        i = i + 1;
+        if (i == n) { return i; }
+    }
+}

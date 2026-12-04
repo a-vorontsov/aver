@@ -1,0 +1,4 @@
+// Each block has its own scope, so sibling blocks may reuse a name.
+func main() void {
+    if (1 < 2) { let x = 1; println x; } else { let x = 2; println x; }
+}

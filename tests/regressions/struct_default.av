@@ -1,0 +1,3 @@
+// An uninitialised struct variable defaults to null.
+struct Foo { a : int; }
+func main() void { let n Foo; println n; }

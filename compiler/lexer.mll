@@ -15,11 +15,10 @@
 let white = [' ' '\t']+
 let newline = '\r' | '\n' | "\r\n"
 let digit = ['0'-'9']
-let int = '-'? digit+
-let float = '-'? digit+ '.' digit+
-let letter = ['a'-'z' 'A'-'Z']
+let int = digit+
+let float = digit+ '.' digit+
 let id = ['a'-'z' 'A'-'Z' '_'] ['a'-'z' 'A'-'Z' '0'-'9' '_']*
-let struct_id = ['A'-'Z'] ['a'-'z' 'A'-'Z' '_']*
+let struct_id = ['A'-'Z'] ['a'-'z' 'A'-'Z' '_']+
 let generic_type = ['A'-'Z']
 
 rule read_token =
@@ -32,6 +31,8 @@ rule read_token =
   | "*" { TIMES }
   | "+" { PLUS }
   | "%" { MOD }
+  | "&&" { BAND }
+  | "||" { BOR }
   | "(" { LPAREN }
   | ")" { RPAREN }
   | "{" { LBRACE }
@@ -41,10 +42,11 @@ rule read_token =
   | "=" { EQUALS }
   | "==" { BEQUALS }
   | "!=" { BNEQUALS }
+  | "!" { NOT }
   | "<" { LT }
   | "<=" { LE }
   | ">" { GT }
-  | ">=" { LE }
+  | ">=" { GE }
   | ":" { COLON }
   | ";" { SEMICOLON }
   | "," { COMMA }
@@ -54,9 +56,12 @@ rule read_token =
   | "println" { PRINTLN }
   | "input" { INPUT }
   | "while" { WHILE }
+  | "for" { FOR }
   | "if" { IF }
   | "else" { ELSE }
   | "pass" { PASS }
+  | "break" { BREAK }
+  | "continue" { CONTINUE }
   | "func" { FUNC }
   | "return" { RETURN }
   | "int" { T_INT }
@@ -68,6 +73,8 @@ rule read_token =
   | generic_type { T_GENERIC }
   | "struct" { STRUCT }
   | "null" { NULL }
+  | "true" { TRUE }
+  | "false" { FALSE }
   | "~" { TILDE }
   | struct_id { STRUCT_ID (Lexing.lexeme lexbuf) }
   | int { INT (int_of_string (Lexing.lexeme lexbuf)) }

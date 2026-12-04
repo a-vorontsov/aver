@@ -1,0 +1,43 @@
+// Are We Fast Yet Queens: solve eight queens by backtracking, repeatedly.
+// Stresses bool arrays held in a struct and recursion.
+struct Board { free_rows : bool[]; free_maxs : bool[]; free_mins : bool[]; queen_rows : int[]; }
+
+func get_row_column(b Board, r int, c int) bool {
+    return b.free_rows[r] && b.free_maxs[c + r] && b.free_mins[c - r + 7];
+}
+
+func set_row_column(b Board, r int, c int, v bool) void {
+    b.free_rows[r] = v;
+    b.free_maxs[c + r] = v;
+    b.free_mins[c - r + 7] = v;
+}
+
+func place_queen(b Board, c int) bool {
+    for (let r = 0; r < 8; r = r + 1) {
+        if (get_row_column(b, r, c)) {
+            b.queen_rows[r] = c;
+            set_row_column(b, r, c, false);
+            if (c == 7) { return true; }
+            if (place_queen(b, c + 1)) { return true; }
+            set_row_column(b, r, c, true);
+        }
+    }
+    return false;
+}
+
+func queens() bool {
+    let b = Board{ free_rows = bool[8]; free_maxs = bool[16]; free_mins = bool[16]; queen_rows = int[8]; };
+    for (let i = 0; i < 8; i = i + 1) { b.free_rows[i] = true; b.queen_rows[i] = -1; }
+    for (let i = 0; i < 16; i = i + 1) { b.free_maxs[i] = true; b.free_mins[i] = true; }
+    return place_queen(b, 0);
+}
+
+func main() void {
+    let solved = 0;
+    for (let i = 0; i < 20000; i = i + 1) {
+        let result = true;
+        for (let j = 0; j < 10; j = j + 1) { result = result && queens(); }
+        if (result) { solved = solved + 1; }
+    }
+    println solved;
+}

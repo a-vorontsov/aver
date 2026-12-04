@@ -1,0 +1,16 @@
+// Sieve of Eratosthenes up to 1,000,000, repeated. Stresses large bool
+// arrays and simple loops.
+func main() void {
+    let count = 0;
+    for (let round = 0; round < 20; round = round + 1) {
+        let composite = bool[1000000];
+        count = 0;
+        for (let i = 2; i < 1000000; i = i + 1) {
+            if (!composite[i]) {
+                count = count + 1;
+                for (let j = i + i; j < 1000000; j = j + i) { composite[j] = true; }
+            }
+        }
+    }
+    println count;
+}

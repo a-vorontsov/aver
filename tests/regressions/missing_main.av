@@ -1,0 +1,2 @@
+// expect-error: main
+func f() void { println "f ran"; }

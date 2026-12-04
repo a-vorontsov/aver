@@ -1,0 +1,2 @@
+// expect-error: Unable to infer the type of null
+func main() void { let x = null; }

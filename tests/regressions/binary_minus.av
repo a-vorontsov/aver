@@ -1,0 +1,2 @@
+// `a-1` lexes as `a`, `-1` (negative literal) and fails to parse.
+func main() void { let a = 5; println a-1; }

@@ -1,0 +1,7 @@
+// String constants containing newlines and backslashes survive the
+// line-based bytecode format.
+func main() void {
+    println "line one
+line two";
+    println "back\slash\n";
+}

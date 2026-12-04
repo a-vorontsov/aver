@@ -1,0 +1,11 @@
+// && binds tighter than ||, and ! binds tighter than both and than ==.
+func main() void {
+    println true || false && false;
+    println (true || false) && false;
+    println !false && false;
+    println !true == false;
+    let i = 0;
+    let found = false;
+    while (i < 10 && !found) { found = i * i > 20; i = i + 1; }
+    println i;
+}

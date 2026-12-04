@@ -1,58 +1,52 @@
 from rpython.rlib.debug import make_sure_not_resized
 from rpython.rlib import jit
-from objects.primitive_object import PrimitiveObject
 
 
 class Frame(object):
-    __slots__ = ("parent", "stack", "stacktop",
-                 "func", "pc", "locals", "literals")
-    _immutable_fields_ = ("parent", "stack", "func",
-                          "pc", "locals", "literals")
-    _virtualizable_ = ("stack[*]", "stacktop", "locals[*]", "literals[*]")
+    """Locals and operand stack of one function activation.
 
-    @jit.unroll_safe
-    def __init__(self, parent, func, local_vars, literal_vars, stack_size):
+    A frame holds no pointer to its caller: a returning function hands its
+    result back as the return value of VM.run. Storing the caller's frame
+    here made the (virtualizable) frame escape, which aborted every trace
+    through a recursive call.
+    """
+    _immutable_fields_ = ["stack", "locals"]
+    _virtualizable_ = ["stack[*]", "stacktop", "locals[*]"]
+
+    def __init__(self, num_locals, stack_size):
         self = jit.hint(self, access_directly=True, fresh_virtualizable=True)
-        self.parent = parent
-        self.locals = [None] * (local_vars + 1)
+        self.locals = [None] * (num_locals + 1)
         make_sure_not_resized(self.locals)
-
         self.stack = [None] * (stack_size + 1)
         make_sure_not_resized(self.stack)
-
-        self.literals = [None] * len(literal_vars)
-        make_sure_not_resized(self.literals)
-        assert len(literal_vars) == len(self.literals)
-        for i in range(len(literal_vars)):
-            self.literals[i] = literal_vars[i]
-
         self.stacktop = 0
-        self.func = func
-        self.pc = 0
-
-    def stack_set(self, position, item):
-        assert position >= 0
-        self.stack[position] = item
-
-    def stack_get(self, position):
-        assert position >= 0
-        return self.stack[position]
 
     def stack_push(self, item):
-        self.stack_set(self.stacktop, item)
-        self.stacktop += 1
+        position = self.stacktop
+        assert position >= 0
+        self.stack[position] = item
+        self.stacktop = position + 1
 
     def stack_pop(self):
-        assert self.stacktop > 0
-        self.stacktop -= 1
-        item = self.stack_get(self.stacktop)
-        self.stack_set(self.stacktop, None)
+        position = self.stacktop - 1
+        assert position >= 0
+        item = self.stack[position]
+        self.stack[position] = None
+        self.stacktop = position
         return item
 
     def stack_peek(self):
-        assert self.stacktop > 0
-        item = self.stack_get(self.stacktop-1)
-        return item
+        position = self.stacktop - 1
+        assert position >= 0
+        return self.stack[position]
+
+    def local_set(self, index, value):
+        assert index >= 0 and index < len(self.locals)
+        self.locals[index] = value
+
+    def local_get(self, index):
+        assert index >= 0 and index < len(self.locals)
+        return self.locals[index]
 
     def stack_print(self):
         result = ""
@@ -63,10 +57,6 @@ class Frame(object):
                 result += "| None |"
         print result
 
-    def local_set(self, name, value):
-        assert name >= 0 and name < len(self.locals)
-        self.locals[name] = value
-
     def local_print(self):
         result = ""
         for item in self.locals:
@@ -74,25 +64,4 @@ class Frame(object):
                 result += "{ %s }" % (item.get_string())
             else:
                 result += "{ None }"
-        print result
-
-    def local_get(self, name):
-        assert name >= 0 and name < len(self.locals)
-        return self.locals[name]
-
-    def literal_get(self, index):
-        assert index >= 0 and index < len(self.literals)
-        return self.literals[index]
-
-    def literal_set(self, index, value):
-        assert index >= 0 and index < len(self.literals)
-        self.literals[index] = value
-
-    def literal_print(self):
-        result = ""
-        for item in self.literals:
-            if item is not None:
-                result += "[ %s ]" % (item.get_string())
-            else:
-                result += "[ None ]"
         print result

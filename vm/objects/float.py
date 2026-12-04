@@ -1,5 +1,9 @@
+from rpython.rlib.rfloat import formatd, DTSF_ADD_DOT_0
+
 from primitive_object import PrimitiveObject
+from boolean import wrap_bool, TRUE, FALSE
 from null import Null
+from errors import AverRuntimeError
 
 
 class Float(PrimitiveObject):
@@ -9,71 +13,55 @@ class Float(PrimitiveObject):
     def __init__(self, value):
         self.value = value
 
-    def get_value(self):
-        return self.value
+    def type_name(self):
+        return "float"
 
     def get_string(self):
-        return str(self.value)
+        # Shortest repr that round-trips (as Python's repr). str() would
+        # differ between the untranslated VM and the translated binary.
+        return formatd(self.value, "r", 0, DTSF_ADD_DOT_0)
 
-    def pprint(self):
-        print self.get_string()
+    def _rhs(self, rhs, op):
+        if not isinstance(rhs, Float):
+            raise self.operand_error(op, rhs)
+        return rhs.value
+
+    def neg(self):
+        return Float(-self.value)
 
     def add(self, rhs):
-        assert isinstance(rhs, Float)
-        result = self.value + rhs.value
-        return Float(float(result))
+        return Float(self.value + self._rhs(rhs, "+"))
 
     def sub(self, rhs):
-        assert isinstance(rhs, Float)
-        result = self.value - rhs.value
-        return Float(float(result))
+        return Float(self.value - self._rhs(rhs, "-"))
 
     def mul(self, rhs):
-        assert isinstance(rhs, Float)
-        result = self.value * rhs.value
-        return Float(float(result))
+        return Float(self.value * self._rhs(rhs, "*"))
 
     def div(self, rhs):
-        assert isinstance(rhs, Float)
-        if rhs.value == 0.0:
-            raise ValueError
-        result = self.value / rhs.value
-        return Float(float(result))
+        r = self._rhs(rhs, "/")
+        if r == 0.0:
+            raise AverRuntimeError("division by zero")
+        return Float(self.value / r)
 
     def eq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
         if isinstance(rhs, Null):
-            return False
-        else:
-            assert isinstance(rhs, Float)
-            result = self.value == rhs.value
-            return result
+            return FALSE
+        return wrap_bool(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
         if isinstance(rhs, Null):
-            return True
-        else:
-            assert isinstance(rhs, Float)
-            result = self.value != rhs.value
-            return result
+            return TRUE
+        return wrap_bool(self.value != self._rhs(rhs, "!="))
 
     def lt(self, rhs):
-        assert isinstance(rhs, Float)
-        result = self.value < rhs.value
-        return result
+        return wrap_bool(self.value < self._rhs(rhs, "<"))
 
     def le(self, rhs):
-        assert isinstance(rhs, Float)
-        result = self.value <= rhs.value
-        return result
+        return wrap_bool(self.value <= self._rhs(rhs, "<="))
 
     def gt(self, rhs):
-        assert isinstance(rhs, Float)
-        result = self.value > rhs.value
-        return result
+        return wrap_bool(self.value > self._rhs(rhs, ">"))
 
     def ge(self, rhs):
-        assert isinstance(rhs, Float)
-        result = self.value >= rhs.value
-        return result
+        return wrap_bool(self.value >= self._rhs(rhs, ">="))

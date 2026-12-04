@@ -1,0 +1,9 @@
+// Element assignment into one- and two-dimensional arrays.
+func main() void {
+    let a = [1, 2];
+    a[0] = 5;
+    println a;
+    let h int[][] = [[1, 2], [3]];
+    h[0][1] = 7;
+    println h;
+}

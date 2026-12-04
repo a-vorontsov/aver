@@ -1,60 +1,131 @@
-from primitive_object import PrimitiveObject
-from null import Null
 from rpython.rlib.debug import make_sure_not_resized
+
+from primitive_object import PrimitiveObject
+from boolean import Boolean, wrap_bool
+from integer import Integer
+from float import Float
+from null import NULL
+from errors import AverRuntimeError
 
 
 class Array(PrimitiveObject):
-    __slots__ = ("list", "size")
-    _immutable_fields_ = ("list", "size")
+    """A fixed-size array. int, float and bool arrays store raw values
+    (IntArray, FloatArray, BoolArray); everything else stores objects
+    (ObjectArray). The type checker guarantees an array only ever receives
+    values of its element type, so the kind is chosen once, at creation,
+    from the elements or fill value (see new_array)."""
+    _immutable_fields_ = ["size"]
 
-    def __init__(self, initial_size):
-        self.size = initial_size
-        self.list = [None] * initial_size
-        make_sure_not_resized(self.list)
+    def type_name(self):
+        return "array"
+
+    def check_index(self, index):
+        if index < 0 or index >= self.size:
+            raise AverRuntimeError("array index %d out of bounds (length %d)"
+                                   % (index, self.size))
 
     def get_value_at(self, index):
-        assert index >= 0 and index < self.size
-        return self.list[index]
+        self.check_index(index)
+        return self.get(index)
 
     def set_value_at(self, index, value):
-        assert isinstance(value, PrimitiveObject)
-        assert index >= 0 and index < self.size
-        self.list[index] = value
+        self.check_index(index)
+        self.set(index, value)
 
-    def set_list(self, new_list):
-        assert len(new_list) == self.size
-        self.list = new_list
+    # Unchecked element access; index is known to be in range.
+    def get(self, index):
+        raise NotImplementedError
+
+    def set(self, index, value):
+        raise NotImplementedError
+
+    def copy(self):
+        """Copy this array and, recursively, any arrays nested in it."""
+        raise NotImplementedError
+
+    def wrong_type(self, kind, value):
+        raise AverRuntimeError("cannot store %s in %s array" % (value.type_name(), kind))
 
     def get_string(self):
-        result = "[" + ",".join([item.get_string()
-                                 for item in self.list]) + "]"
+        return "[" + ",".join([self.get(i).get_string() for i in range(self.size)]) + "]"
 
-        return result
-
-    def pprint(self):
-        print self.get_string()
-
-    def add(self, rhs):
-        assert isinstance(rhs, Array)
-        result = self.list + rhs.list
-        tmp = Array(len(self.list) + len(rhs.list))
-        tmp.set_list(result)
-        return tmp
-
+    # Arrays are mutable references: == compares identity, like structs.
     def eq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
-        if isinstance(rhs, Null):
-            return False
-        else:
-            assert isinstance(rhs, Array)
-            result = self.list == rhs.list
-            return result
+        return wrap_bool(self is rhs)
 
     def neq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
-        if isinstance(rhs, Null):
-            return True
-        else:
-            assert isinstance(rhs, Array)
-            result = self.list != rhs.list
+        return wrap_bool(self is not rhs)
+
+
+def _make_unboxed_array(name, box, value_class, kind, zero):
+    """An Array subclass storing raw values: `box` turns a stored value back
+    into an object, `value_class` is the only class it accepts, and `zero`
+    is that type's default value."""
+
+    class UnboxedArray(Array):
+        _immutable_fields_ = ["items"]
+
+        def __init__(self, size, fill):
+            self.size = size
+            self.items = [fill] * size
+            make_sure_not_resized(self.items)
+
+        def get(self, index):
+            return box(self.items[index])
+
+        def set(self, index, value):
+            if not isinstance(value, value_class):
+                self.wrong_type(kind, value)
+            self.items[index] = value.value
+
+        def copy(self):
+            result = UnboxedArray(self.size, zero)
+            for i in range(self.size):
+                result.items[i] = self.items[i]
             return result
+
+    UnboxedArray.__name__ = name
+    return UnboxedArray
+
+
+IntArray = _make_unboxed_array("IntArray", Integer, Integer, "an int", 0)
+FloatArray = _make_unboxed_array("FloatArray", Float, Float, "a float", 0.0)
+BoolArray = _make_unboxed_array("BoolArray", wrap_bool, Boolean, "a bool", False)
+
+
+class ObjectArray(Array):
+    """Strings, chars, structs, nested arrays, nulls and generic elements."""
+    _immutable_fields_ = ["items"]
+
+    def __init__(self, size, fill):
+        self.size = size
+        self.items = [fill] * size
+        make_sure_not_resized(self.items)
+
+    def get(self, index):
+        return self.items[index]
+
+    def set(self, index, value):
+        assert isinstance(value, PrimitiveObject)
+        self.items[index] = value
+
+    def copy(self):
+        result = ObjectArray(self.size, NULL)
+        for i in range(self.size):
+            item = self.items[i]
+            if isinstance(item, Array):
+                item = item.copy()
+            result.items[i] = item
+        return result
+
+
+def new_array(size, fill):
+    """An array of `size` elements, all `fill`, with storage chosen by the
+    fill value's type. Nested arrays are not copied (see copy())."""
+    if isinstance(fill, Integer):
+        return IntArray(size, fill.value)
+    if isinstance(fill, Float):
+        return FloatArray(size, fill.value)
+    if isinstance(fill, Boolean):
+        return BoolArray(size, fill.value)
+    return ObjectArray(size, fill)

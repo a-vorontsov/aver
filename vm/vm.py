@@ -2,296 +2,301 @@ import os
 
 from opcodes import OpCode, bytecode_names
 from frame import Frame
-from function import Function
 
 from objects.primitive_object import PrimitiveObject
-from objects.boolean import Boolean
-from objects.char import Char
-from objects.float import Float
+from objects.boolean import Boolean, wrap_bool
 from objects.integer import Integer
-from objects.string import String
-from objects.array import Array
-from objects.complex_object import ComplexObject
+from objects.array import Array, ObjectArray, new_array
+from objects.complex_object import ComplexObject, new_struct
+from objects.null import Null, NULL
+from errors import AverRuntimeError
 
 from rpython.rlib import jit
 
 
 def get_printable_location(pc, func, self):
-    ops = func.bytecode[pc]
-    op = bytecode_names[ops[0]]
-    return "pc: %s | bytecode name: %s | bytecode: %s" % (str(pc), op, ops)
+    return "func %d, pc %d: %s %d %d" % (
+        func.name, pc, bytecode_names[func.opcode_at(pc)],
+        func.arg1_at(pc), func.arg2_at(pc))
+
+
+# Print the frame state before every instruction. A module-level constant so
+# RPython removes the tracing code entirely when it is off.
+DEBUG_TRACE = False
 
 
 jitdriver = jit.JitDriver(
     greens=["pc", "func", "self"],
     reds=["frame"],
     virtualizables=["frame"],
-    get_printable_location=get_printable_location
+    get_printable_location=get_printable_location,
+    is_recursive=True,
 )
 
 
+OUTPUT_BUFFER_SIZE = 8192
+
+
+def binary_op(opcode, lhs, rhs):
+    """Apply an arithmetic or comparison opcode. Inside a JIT trace opcode
+    is a constant, so only the matching branch remains."""
+    if opcode == OpCode.ADD:
+        return lhs.add(rhs)
+    elif opcode == OpCode.SUBTRACT:
+        return lhs.sub(rhs)
+    elif opcode == OpCode.MULTIPLY:
+        return lhs.mul(rhs)
+    elif opcode == OpCode.DIVIDE:
+        return lhs.div(rhs)
+    elif opcode == OpCode.MOD:
+        return lhs.mod(rhs)
+    elif opcode == OpCode.CMPEQ:
+        return lhs.eq(rhs)
+    elif opcode == OpCode.CMPNEQ:
+        return lhs.neq(rhs)
+    elif opcode == OpCode.CMPLT:
+        return lhs.lt(rhs)
+    elif opcode == OpCode.CMPLE:
+        return lhs.le(rhs)
+    elif opcode == OpCode.CMPGT:
+        return lhs.gt(rhs)
+    else:
+        assert opcode == OpCode.CMPGE
+        return lhs.ge(rhs)
+
+
 class VM(object):
+    _immutable_fields_ = ["functions[*]"]
+
     def __init__(self, functions):
-        self.call_stack_size = 0
         self.functions = functions
+        self.output = []
+        self.output_size = 0
+        self.input = ""
+        self.input_eof = False
 
-    def run(self, frame):
-        self.call_stack_size += 1
-        last_pc = 0
-        last_func = None
-
-        pc = frame.pc
-        func = frame.func
+    def run(self, func, frame):
+        """Run func in frame; return its result, or None for a void function."""
+        pc = 0
         while True:
-            if pc < last_pc and func is last_func:
-                jitdriver.can_enter_jit(
-                    pc=pc, func=func, self=self, frame=frame)
-
             jitdriver.jit_merge_point(pc=pc, func=func, self=self, frame=frame)
 
-            ops = func.bytecode[pc]
-            opcode = ops[0]
+            opcode = func.opcode_at(pc)
 
-            debug = False
-            if debug:
+            if DEBUG_TRACE:
                 print "stack"
                 frame.stack_print()
                 print "locals"
                 frame.local_print()
-                print "literals"
-                frame.literal_print()
                 print get_printable_location(pc, func, self)
+                print "---"
 
             if opcode == OpCode.LOAD_CONST:
-                literal = frame.literal_get(ops[1])
-
-                if literal is None:
-                    print "Error in LOAD_CONST"
-                    print "---"
-                    print self.call_stack_size
-                    print "---"
-                    print func.print_func()
-                    print "---"
-                    print ops
-                    print "---"
-                    print "literals"
-                    frame.literal_print()
-                    assert False
-
-                frame.stack_push(literal)
+                frame.stack_push(func.literals[func.arg1_at(pc)])
             elif opcode == OpCode.LOAD_VAR:
-                x = ops[1]
+                x = func.arg1_at(pc)
                 value = frame.local_get(x)
-
                 if value is None:
-                    print "Error in LOAD_VAR"
-                    print self.call_stack_size
-                    print func.print_func()
-                    print ops
-                    assert False
-
+                    raise AverRuntimeError("variable read before it was set")
                 frame.stack_push(value)
             elif opcode == OpCode.STORE_VAR:
-                x = ops[1]
+                x = func.arg1_at(pc)
                 new_value = frame.stack_pop()
                 frame.local_set(x, new_value)
 
-            elif opcode == OpCode.ADD:
+            elif (OpCode.ADD <= opcode and opcode <= OpCode.MOD) or \
+                    (OpCode.CMPNEQ <= opcode and opcode <= OpCode.CMPGE):
                 rhs = frame.stack_pop()
                 lhs = frame.stack_pop()
+                frame.stack_push(binary_op(opcode, lhs, rhs))
+            elif opcode == OpCode.NEG:
+                frame.stack_push(frame.stack_pop().neg())
+            elif opcode == OpCode.NOT:
+                value = self.expect_bool(frame.stack_pop(), "!")
+                frame.stack_push(wrap_bool(not value))
+            # && and ||: if the left operand decides the result, keep it and
+            # jump over the right operand; otherwise pop it. Always forward.
+            elif opcode == OpCode.JUMP_IF_FALSE_OR_POP:
+                if not self.expect_bool(frame.stack_peek(), "&&"):
+                    pc = pc + func.arg1_at(pc) + 1
+                    continue
+                frame.stack_pop()
+            elif opcode == OpCode.JUMP_IF_TRUE_OR_POP:
+                if self.expect_bool(frame.stack_peek(), "||"):
+                    pc = pc + func.arg1_at(pc) + 1
+                    continue
+                frame.stack_pop()
+            # Jump offsets are relative to the next instruction. A backward
+            # jump closes a loop: tell the JIT at the loop header (the jump
+            # target) and go straight back to jit_merge_point.
+            elif opcode == OpCode.JUMP:
+                target = pc + func.arg1_at(pc) + 1
+                if target <= pc:
+                    pc = target
+                    jitdriver.can_enter_jit(
+                        pc=pc, func=func, self=self, frame=frame)
+                    continue
+                pc = target
+                continue
+            elif opcode == OpCode.JUMP_TRUE:
+                condition_result = frame.stack_pop()
+                if not isinstance(condition_result, Boolean):
+                    raise AverRuntimeError(
+                        "condition is %s, not bool" % condition_result.type_name())
 
-                result = lhs.add(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.SUBTRACT:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.sub(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.DIVIDE:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                try:
-                    result = lhs.div(rhs)
-                except ValueError:
-                    print get_printable_location(pc, func, self)
-                    raise ValueError
-                frame.stack_push(result)
-            elif opcode == OpCode.MULTIPLY:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.mul(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.MOD:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.mod(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.CMPNEQ:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                if lhs.eq(rhs):
-                    jump_to = ops[1]
-                    new_pc = pc + jump_to
-                    if new_pc < pc:
-                        jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                    pc = pc + jump_to
-            elif opcode == OpCode.CMPEQ:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                if lhs.neq(rhs):
-                    jump_to = ops[1]
-                    new_pc = pc + jump_to
-                    if new_pc < pc:
-                        jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                    pc = pc + jump_to
-            elif opcode == OpCode.CMPGE:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                if lhs.lt(rhs):
-                    jump_to = ops[1]
-                    new_pc = pc + jump_to
-                    if new_pc < pc:
-                        jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                    pc = pc + jump_to
-            elif opcode == OpCode.CMPGT:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                if lhs.le(rhs):
-                    jump_to = ops[1]
-                    new_pc = pc + jump_to
-                    if new_pc < pc:
-                        jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                    pc = pc + jump_to
-            elif opcode == OpCode.CMPLE:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                if lhs.gt(rhs):
-                    jump_to = ops[1]
-                    new_pc = pc + jump_to
-                    if new_pc < pc:
-                        jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                    pc = pc + jump_to
-            elif opcode == OpCode.CMPLT:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                if lhs.ge(rhs):
-                    jump_to = ops[1]
-                    new_pc = pc + jump_to
-                    if new_pc < pc:
-                        jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                    pc = pc + jump_to
-            elif opcode == OpCode.JMP:
-                jump_to = ops[1]
-                new_pc = pc + jump_to
-                if new_pc < pc:
-                    jitdriver.can_enter_jit(pc=pc, func=func, self=self, frame=frame)
-                pc = pc + jump_to
+                if not condition_result.get_value():
+                    target = pc + func.arg1_at(pc) + 1
+                    if target <= pc:
+                        pc = target
+                        jitdriver.can_enter_jit(
+                            pc=pc, func=func, self=self, frame=frame)
+                        continue
+                    pc = target
+                    continue
             elif opcode == OpCode.PRINT:
-                os.write(1, frame.stack_pop().get_string())
+                self.write(frame.stack_pop().get_string())
             elif opcode == OpCode.PRINTLN:
-                print frame.stack_pop().get_string()
+                self.write(frame.stack_pop().get_string())
+                self.write("\n")
             elif opcode == OpCode.INPUT:
-                line = self.readline()
-                frame.stack_push(Integer(int(line)))
+                frame.stack_push(Integer(self.read_int()))
             elif opcode == OpCode.MAKE_ARRAY:
-                n_elems = ops[1]
-                value = Array(n_elems)
-                for i in range(n_elems):
-                    elem = frame.stack_pop()
-                    value.set_value_at(i, elem)
+                # The first element (on top) picks the storage kind; the
+                # type checker guarantees the rest have the same type.
+                n_elems = func.arg1_at(pc)
+                if n_elems == 0:
+                    value = new_array(0, NULL)
+                else:
+                    value = new_array(n_elems, frame.stack_peek())
+                    for i in range(n_elems):
+                        value.set_value_at(i, frame.stack_pop())
                 frame.stack_push(value)
             elif opcode == OpCode.MAKE_EMPTY_ARRAY:
-                n_elems = ops[1]
-                value = Array(n_elems)
-                elem = frame.stack_pop()
-                for i in range(n_elems):
-                    value.set_value_at(i, elem)
+                n_elems = func.arg1_at(pc)
+                fill = frame.stack_pop()
+                if isinstance(fill, Array):
+                    # Every row of T[m][n] must be a separate array: the
+                    # first row is fill itself, the others are copies.
+                    value = ObjectArray(n_elems, fill)
+                    for i in range(1, n_elems):
+                        value.set_value_at(i, fill.copy())
+                else:
+                    value = new_array(n_elems, fill)
                 frame.stack_push(value)
             elif opcode == OpCode.LOAD_FROM_ARRAY:
-                var = frame.stack_pop()
-                assert isinstance(var, Array)
                 idx = frame.stack_pop()
                 assert isinstance(idx, Integer)
+                var = self.expect_array(frame.stack_pop())
                 tmp = var.get_value_at(idx.value)
                 frame.stack_push(tmp)
             elif opcode == OpCode.STORE_TO_ARRAY:
-                var = frame.stack_pop()
-                assert isinstance(var, Array)
+                var = self.expect_array(frame.stack_pop())
                 idx = frame.stack_pop()
                 assert isinstance(idx, Integer)
                 val = frame.stack_pop()
                 var.set_value_at(idx.value, val)
                 frame.stack_push(var)
             elif opcode == OpCode.MAKE_OBJECT:
-                size = ops[1]
-                value = ComplexObject(size)
-                frame.stack_push(value)
+                frame.stack_push(new_struct(func.arg1_at(pc)))
             elif opcode == OpCode.GET_FIELD:
-                idx = ops[1]
-                var = frame.stack_pop()
-                assert isinstance(var, ComplexObject)
+                idx = func.arg1_at(pc)
+                var = self.expect_object(frame.stack_pop())
                 tmp = var.get_value_at(idx)
                 frame.stack_push(tmp)
             elif opcode == OpCode.SET_FIELD:
-                idx = ops[1]
+                idx = func.arg1_at(pc)
                 val = frame.stack_pop()
                 assert isinstance(val, PrimitiveObject)
-                var = frame.stack_pop()
-                assert isinstance(var, ComplexObject)
+                var = self.expect_object(frame.stack_pop())
                 var.set_value_at(idx, val)
                 frame.stack_push(var)
             elif opcode == OpCode.CALL:
-                name = ops[1]
-                params = ops[2]
-                new_func = self.functions[name]
-                new_frame = Frame(
-                    frame, new_func, new_func.num_locals, new_func.literals, new_func.stack_size)
-                for i in range(params):
-                    val = frame.stack_pop()
-                    if val is None:
-                        print "Error in CALL params"
-                        print self.call_stack_size
-                        print func.print_func()
-                        print ops
-                        assert False
-                    new_frame.local_set(i, val)
-                self.invoke_call(new_frame)
+                new_func = self.functions[func.arg1_at(pc)]
+                new_frame = Frame(new_func.num_locals, new_func.stack_size)
+                for i in range(func.arg2_at(pc)):
+                    new_frame.local_set(i, frame.stack_pop())
+                result = self.run(new_func, new_frame)
+                if result is not None:
+                    frame.stack_push(result)
             elif opcode == OpCode.HALT:
-                self.call_stack_size -= 1
-                return 0
+                return None
             elif opcode == OpCode.RETURN:
-                self.call_stack_size -= 1
-                parent = frame.parent
-                if parent is not None:
-                    parent.stack_push(frame.stack_pop())
-                return 0
-            elif opcode == OpCode.PASS:
-                pass
+                return frame.stack_pop()
             elif opcode == OpCode.POP:
                 frame.stack_pop()
 
-            last_pc = pc
-            last_func = frame.func
             pc += 1
 
-    def invoke_call(self, frame):
-        self.run(frame)
+    def expect_bool(self, value, op):
+        if not isinstance(value, Boolean):
+            raise AverRuntimeError("operand of '%s' is %s, not bool"
+                                   % (op, value.type_name()))
+        return value.get_value()
+
+    def expect_array(self, value):
+        if isinstance(value, Array):
+            return value
+        if isinstance(value, Null):
+            raise AverRuntimeError("indexing a null array")
+        raise AverRuntimeError("indexing a %s value" % value.type_name())
+
+    def expect_object(self, value):
+        if isinstance(value, ComplexObject):
+            return value
+        if isinstance(value, Null):
+            raise AverRuntimeError("accessing a field of null")
+        raise AverRuntimeError("accessing a field of a %s value"
+                               % value.type_name())
+
+    # Program output is buffered and written in order with os.write; flush()
+    # must run before the VM exits and before it reads input.
+    def write(self, s):
+        self.output.append(s)
+        self.output_size += len(s)
+        if self.output_size >= OUTPUT_BUFFER_SIZE:
+            self.flush()
+
+    def flush(self):
+        data = "".join(self.output)
+        self.output = []
+        self.output_size = 0
+        while len(data) > 0:
+            written = os.write(1, data)
+            data = data[written:]
 
     def readline(self):
-        res = ''
+        """Return the next line of stdin without its newline, or None at EOF."""
+        self.flush()
         while True:
-            buf = os.read(0, 16)
-            if not buf:
-                return res
-            res += buf
-            return res.rstrip("\r\n")
+            newline = self.input.find("\n")
+            if newline >= 0:
+                line = self.input[:newline]
+                self.input = self.input[newline + 1:]
+                return line
+            if self.input_eof:
+                if len(self.input) == 0:
+                    return None
+                line = self.input
+                self.input = ""
+                return line
+            data = os.read(0, 4096)
+            if len(data) == 0:
+                self.input_eof = True
+            else:
+                self.input += data
+
+    def read_int(self):
+        line = self.readline()
+        if line is None:
+            raise AverRuntimeError("input: unexpected end of input")
+        start, end = 0, len(line)
+        while start < end and line[start] in " \t\r":
+            start += 1
+        while end > start and line[end - 1] in " \t\r":
+            end -= 1
+        assert end >= 0
+        line = line[start:end]
+        try:
+            return int(line)
+        except ValueError:
+            raise AverRuntimeError("input: '%s' is not an integer" % line)

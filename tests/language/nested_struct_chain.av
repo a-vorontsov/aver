@@ -1,0 +1,8 @@
+// Field chains through structs of different types.
+struct Inner { label : string; }
+struct Outer { count : int; inner : Inner; }
+func main() void {
+    let o = Outer{ count = 1; inner = Inner{ label = "a"; }; };
+    o.inner.label = "b";
+    println o.inner.label;
+}

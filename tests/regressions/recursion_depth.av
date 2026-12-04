@@ -1,0 +1,5 @@
+// Deep (non-tail) recursion.
+func count(n int) int {
+    if (n == 0) { return 0; } else { return 1 + count(n - 1); }
+}
+func main() void { println count(2000); }

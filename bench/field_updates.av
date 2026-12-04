@@ -1,0 +1,11 @@
+// Microbenchmark: 300M rounds of struct field reads and writes.
+struct Point { x : int; y : int; }
+
+func main() void {
+    let p = Point{ x = 0; y = 0; };
+    for (let i = 0; i < 300000000; i = i + 1) {
+        p.x = p.x + 1;
+        p.y = p.y + p.x % 3;
+    }
+    println p.y;
+}

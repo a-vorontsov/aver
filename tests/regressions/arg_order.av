@@ -1,0 +1,3 @@
+// Arguments bind to parameters in declaration order.
+func sub(a int, b int) int { return a - b; }
+func main() void { println sub(5, 3); }
