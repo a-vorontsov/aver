@@ -15,9 +15,8 @@
 let white = [' ' '\t']+
 let newline = '\r' | '\n' | "\r\n"
 let digit = ['0'-'9']
-let int = '-'? digit+
-let float = '-'? digit+ '.' digit+
-let letter = ['a'-'z' 'A'-'Z']
+let int = digit+
+let float = digit+ '.' digit+
 let id = ['a'-'z' 'A'-'Z' '_'] ['a'-'z' 'A'-'Z' '0'-'9' '_']*
 let struct_id = ['A'-'Z'] ['a'-'z' 'A'-'Z' '_']+
 let generic_type = ['A'-'Z']

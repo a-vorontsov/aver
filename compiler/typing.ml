@@ -1,732 +1,387 @@
+(* Type checking: Ast -> Tast. Every error raises [Type_error]. *)
+
 open Tast
 open Types
 
-let init_env_with_params params =
+exception Type_error of Lexing.position option * string
+
+let error ?loc fmt = Printf.ksprintf (fun msg -> raise (Type_error (loc, msg))) fmt
+let types_to_string ts = String.concat ", " (List.map type_to_string ts)
+
+type ctx = {
+  funcs : Ast.func list;
+  structs : Ast._struct list;
+  return_type : type_expr; (* of the function being checked *)
+}
+
+(* Variables in scope: each block works on a copy, so its declarations are
+   dropped when it ends. *)
+type env = (string, type_expr) Hashtbl.t
+
+(* --- Definitions -------------------------------------------------------- *)
+
+let find_struct ?loc ctx name =
+  match List.find_opt (fun (Ast.Struct (_, n, _, _)) -> n = name) ctx.structs with
+  | Some s -> s
+  | None -> error ?loc "Undefined struct %s" name
+
+let find_func ?loc ctx name =
+  match List.find_opt (fun (Ast.Func (_, n, _, _, _, _)) -> n = name) ctx.funcs with
+  | Some f -> f
+  | None -> error ?loc "Undefined function %s" name
+
+let unwrap ?loc = function Ok x -> x | Error e -> error ?loc "%s" e
+
+(* The struct definition for an object type, with its type parameter
+   substituted into the field types. *)
+let instantiated_struct ?loc ctx name type_param =
+  unwrap ?loc
+    (Generics.instantiate_maybe_generic_struct_def type_param
+       (find_struct ?loc ctx name))
+
+let field_type ?loc ctx owner field =
+  match owner with
+  | T_obj (name, type_param) -> (
+      let (Ast.Struct (_, _, _, fields)) = instantiated_struct ?loc ctx name type_param in
+      match List.find_opt (fun (Ast.StructField (_, n, _)) -> n = field) fields with
+      | Some (Ast.StructField (_, _, t)) -> t
+      | None -> error ?loc "Struct %s has no field %s" name field)
+  | t -> error ?loc "Unable to get field %s of non-object value of type %s" field (type_to_string t)
+
+(* Reject types that name undefined structs. *)
+let rec check_type ?loc ctx = function
+  | T_obj (name, param) ->
+      ignore (find_struct ?loc ctx name);
+      Option.iter (check_type ?loc ctx) param
+  | T_array t -> check_type ?loc ctx t
+  | _ -> ()
+
+(* --- Type relations ----------------------------------------------------- *)
+
+let is_reference = function T_obj _ | T_array _ -> true | _ -> false
+
+(* Can a value of type [source] be stored where [target] is expected? null
+   fits any struct or array type, and an empty array literal any array type. *)
+let assignable ~target source =
+  target = source
+  || (source = T_null && is_reference target)
+  || (match (target, source) with T_array _, T_array T_void -> true | _ -> false)
+
+let comparable a b =
+  (a = b && a <> T_void) || (a = T_null && is_reference b) || (b = T_null && is_reference a)
+
+let rec nth_array_layer ?loc t n =
+  if n = 0 then t
+  else
+    match t with
+    | T_array t' -> nth_array_layer ?loc t' (n - 1)
+    | t -> error ?loc "Unable to index value of type %s" (type_to_string t)
+
+(* --- Expressions -------------------------------------------------------- *)
+
+let lookup_var ?loc (env : env) name =
+  match Hashtbl.find_opt env name with
+  | Some t -> t
+  | None -> error ?loc "Unable to find variable %s" name
+
+let type_identifier ?loc ctx env = function
+  | Ast.Var v ->
+      let t = lookup_var ?loc env v in
+      (TVar (v, t), t)
+  | Ast.ObjField (v, fields) ->
+      let var_type = lookup_var ?loc env v in
+      let typed_fields, last_type =
+        List.fold_left
+          (fun (acc, owner) field ->
+            let t = field_type ?loc ctx owner field in
+            ((field, t) :: acc, t))
+          ([], var_type) fields
+      in
+      (TObjField (v, var_type, List.rev typed_fields), last_type)
+
+let binop_of = function
+  | Ast.Add -> TAdd
+  | Sub -> TSub
+  | Mult -> TMult
+  | Div -> TDiv
+  | Mod -> TMod
+  | BAnd -> TBAnd
+  | BOr -> TBOr
+  | BEquals -> TBEquals
+  | BNequals -> TBNequals
+  | GreaterThan -> TGreaterThan
+  | LessThan -> TLessThan
+  | GreaterThanEq -> TGreaterThanEq
+  | LessThanEq -> TLessThanEq
+
+(* Result type of a binary operator on two operands of type [t], if allowed. *)
+let binop_result op t =
+  match (op, t) with
+  | Ast.Add, (T_int | T_float | T_string) -> Some t
+  | (Ast.Sub | Mult | Div), (T_int | T_float) -> Some t
+  | Mod, T_int -> Some t
+  | (LessThan | GreaterThan | LessThanEq | GreaterThanEq), (T_int | T_float) -> Some T_bool
+  | (BAnd | BOr), T_bool -> Some T_bool
+  | _ -> None
+
+let rec type_expr ctx env expr =
+  match expr with
+  | Ast.Null loc -> (TNull loc, T_null)
+  | Input loc -> (TInput loc, T_int)
+  | Num (loc, i) -> (TNum (loc, i), T_int)
+  | FNum (loc, f) -> (TFNum (loc, f), T_float)
+  | Bool (loc, b) -> (TBool (loc, b), T_bool)
+  | Str (loc, s) -> (TStr (loc, s), T_string)
+  | Identifier (loc, id) ->
+      let typed, t = type_identifier ~loc ctx env id in
+      (TIdentifier (loc, typed), t)
+  | Array (loc, elements) ->
+      let typed = List.map (type_expr ctx env) elements in
+      let element_types =
+        List.sort_uniq compare (List.map snd typed)
+        |> List.filter (fun t -> get_array_base_type t <> T_void)
+      in
+      let element_type =
+        match element_types with
+        | [] -> T_void
+        | [ t ] -> t
+        | ts -> error ~loc "Array contains values of more than one type: %s" (types_to_string ts)
+      in
+      let t = T_array element_type in
+      (TArray (loc, t, List.map fst typed), t)
+  | ArrayAccess (loc, access) ->
+      let typed, t = type_array_access ~loc ctx env access in
+      (TArrayAccess (loc, t, typed), t)
+  | ArrayDec (loc, dec) ->
+      let rec go = function
+        | Ast.SingleDim (t, n) ->
+            check_type ~loc ctx t;
+            (TSingleDim (t, n), T_array t)
+        | MultiDim (d, n) ->
+            let d', t = go d in
+            (TMultiDim (d', n), T_array t)
+      in
+      let typed, t = go dec in
+      (TArrayDec (loc, t, typed), t)
+  | Neg (loc, Num (_, i)) -> (TNum (loc, -i), T_int)
+  | Neg (loc, FNum (_, f)) -> (TFNum (loc, -.f), T_float)
+  | Neg (loc, e) -> (
+      let typed, t = type_expr ctx env e in
+      match t with
+      | T_int -> (TBinop (loc, t, TSub, TNum (loc, 0), typed), t)
+      | T_float -> (TBinop (loc, t, TSub, TFNum (loc, 0.0), typed), t)
+      | t -> error ~loc "Unable to negate value of type %s" (type_to_string t))
+  | Binop (loc, op, l, r) -> (
+      let typed_l, lt = type_expr ctx env l in
+      let typed_r, rt = type_expr ctx env r in
+      match op with
+      | BEquals | BNequals ->
+          if comparable lt rt then (TBinop (loc, lt, binop_of op, typed_l, typed_r), T_bool)
+          else
+            error ~loc "LHS and RHS of binary operation do not match\nLHS: %s\nRHS: %s"
+              (type_to_string lt) (type_to_string rt)
+      | _ when lt <> rt ->
+          error ~loc "LHS and RHS of binary operation do not match\nLHS: %s\nRHS: %s"
+            (type_to_string lt) (type_to_string rt)
+      | _ -> (
+          match binop_result op lt with
+          | Some t -> (TBinop (loc, lt, binop_of op, typed_l, typed_r), t)
+          | None ->
+              error ~loc "Unable to perform binary operation on given type\nGot: %s"
+                (type_to_string lt)))
+  | AssignCall (loc, name, type_param, args) ->
+      let call, t = type_call ~loc ctx env name type_param args in
+      (TAssignCall (loc, call), t)
+  | StructInit (loc, name, type_param, fields) ->
+      Option.iter (check_type ~loc ctx) type_param;
+      let t = T_obj (name, type_param) in
+      ignore (instantiated_struct ~loc ctx name type_param);
+      let seen = Hashtbl.create 8 in
+      let typed_fields =
+        List.map
+          (fun (field, e) ->
+            if Hashtbl.mem seen field then error ~loc "Field %s initialised twice" field;
+            Hashtbl.add seen field ();
+            let expected = field_type ~loc ctx t field in
+            let typed, et = type_expr ctx env e in
+            if not (assignable ~target:expected et) then
+              error ~loc "Field expression does not match defined struct field %s\nExpected: %s\nGot: %s"
+                field (type_to_string expected) (type_to_string et);
+            (field, expected, typed))
+          fields
+      in
+      (TStructInit (loc, name, t, typed_fields), t)
+
+and type_array_access ?loc ctx env (id, indices) =
+  let typed_id, id_type = type_identifier ?loc ctx env id in
+  let typed_indices =
+    List.map
+      (fun i ->
+        let typed, t = type_expr ctx env i in
+        if t <> T_int then error ?loc "Array index must be int, got %s" (type_to_string t);
+        typed)
+      indices
+  in
+  ((typed_id, typed_indices), nth_array_layer ?loc id_type (List.length indices))
+
+and type_call ?loc ctx env name type_param args =
+  let (Ast.Func (_, _, _, return_type, params, _)) =
+    unwrap ?loc
+      (Generics.instantiate_maybe_generic_function_def type_param (find_func ?loc ctx name))
+  in
+  if List.length params <> List.length args then
+    error ?loc "Function %s expects %d argument(s), got %d" name (List.length params)
+      (List.length args);
+  let typed_args =
+    List.map2
+      (fun (_, param, expected) arg ->
+        let typed, t = type_expr ctx env arg in
+        if not (assignable ~target:expected t) then
+          error ?loc "Argument %s of %s should be %s, got %s" param name (type_to_string expected)
+            (type_to_string t);
+        typed)
+      params args
+  in
+  ((name, return_type, typed_args), return_type)
+
+(* --- Statements --------------------------------------------------------- *)
+
+let rec type_stmt ctx env stmt =
+  match stmt with
+  | Ast.Declare (loc, name, annotation, init) ->
+      if Hashtbl.mem env name then error ~loc "Variable, %s, declared twice" name;
+      Option.iter (check_type ~loc ctx) annotation;
+      let t, typed_init =
+        match (annotation, init) with
+        | Some t, Some e ->
+            let typed, et = type_expr ctx env e in
+            if not (assignable ~target:t et) then
+              error ~loc "Annotated type does not match expression\nExpected: %s\nGot: %s"
+                (type_to_string t) (type_to_string et);
+            (t, Some typed)
+        | Some t, None -> (t, None)
+        | None, Some e ->
+            let typed, et = type_expr ctx env e in
+            if et = T_null then
+              error ~loc "Unable to infer the type of null; add a type annotation to %s" name;
+            (et, Some typed)
+        | None, None ->
+            error ~loc "Variable declaration needs a type or an initial value"
+      in
+      if t = T_void then error ~loc "Variable %s cannot have type void" name;
+      Hashtbl.replace env name t;
+      TDeclare (loc, (name, t, typed_init))
+  | Assign (loc, id, e) ->
+      let typed_id, t = type_identifier ~loc ctx env id in
+      let typed, et = type_expr ctx env e in
+      if not (assignable ~target:t et) then
+        error ~loc "Assignment type does not match variable type\nExpected: %s\nGot: %s"
+          (type_to_string t) (type_to_string et);
+      TAssign (loc, (typed_id, t, typed))
+  | ArrayAssign (loc, access, e) ->
+      let typed_access, t = type_array_access ~loc ctx env access in
+      let typed, et = type_expr ctx env e in
+      if not (assignable ~target:t et) then
+        error ~loc "Array element assignment type mismatch\nExpected: %s\nGot: %s"
+          (type_to_string t) (type_to_string et);
+      TArrayAssign (loc, (typed_access, typed))
+  | Print (loc, e) -> TPrint (loc, type_printable ~loc ctx env e)
+  | Println (loc, e) -> TPrintln (loc, type_printable ~loc ctx env e)
+  | If (loc, cond, then_block, else_block) ->
+      let typed_cond = type_condition ~loc ctx env cond in
+      TIf
+        ( loc,
+          typed_cond,
+          T_void,
+          type_block ctx env then_block,
+          Option.map (type_block ctx env) else_block )
+  | While (loc, cond, body) ->
+      let typed_cond = type_condition ~loc ctx env cond in
+      TWhile (loc, typed_cond, T_void, type_block ctx env body)
+  | Call (loc, name, type_param, args) ->
+      let call, _ = type_call ~loc ctx env name type_param args in
+      TCall (loc, call)
+  | Return (loc, e) ->
+      let typed, t = type_expr ctx env e in
+      if ctx.return_type = T_void then error ~loc "A void function cannot return a value";
+      if not (assignable ~target:ctx.return_type t) then
+        error ~loc "Wrong return type\nExpected: %s\nGot: %s" (type_to_string ctx.return_type)
+          (type_to_string t);
+      TReturn (loc, typed, t)
+  | Pass loc -> TPass loc
+
+and type_printable ~loc ctx env e =
+  let typed, t = type_expr ctx env e in
+  if t = T_void then error ~loc "Unable to print a void value";
+  typed
+
+and type_condition ~loc ctx env cond =
+  let typed, t = type_expr ctx env cond in
+  if t <> T_bool then
+    error ~loc "Condition is not boolean\nGot: %s\nRequired: bool" (type_to_string t);
+  typed
+
+and type_block ctx env block =
+  let env = Hashtbl.copy env in
+  List.map (type_stmt ctx env) block
+
+(* Does every path through the block end in a return? *)
+let rec block_returns block = List.exists stmt_returns block
+
+and stmt_returns = function
+  | Ast.Return _ -> true
+  | If (_, _, then_block, Some else_block) -> block_returns then_block && block_returns else_block
+  | _ -> false
+
+(* --- Definitions -------------------------------------------------------- *)
+
+let type_func funcs structs (Ast.Func (loc, name, _, return_type, params, body)) =
+  let ctx = { funcs; structs; return_type } in
+  check_type ~loc ctx return_type;
   let env = Hashtbl.create 16 in
   List.iter
-    (fun (loc, param_name, param_type) ->
-      if Hashtbl.mem env param_name then (
-        Printf.eprintf "%s\nFunction parameter declared twice\n"
-          (string_of_loc loc);
-        exit (-1) )
-      else Hashtbl.add env param_name param_type)
+    (fun (loc, param, t) ->
+      check_type ~loc ctx t;
+      if Hashtbl.mem env param then error ~loc "Function parameter %s declared twice" param;
+      Hashtbl.add env param t)
     params;
-  env
+  let typed_body = type_block ctx env body in
+  if return_type <> T_void && not (block_returns body) then
+    error ~loc "Function %s does not return a value on every path" name;
+  TFunc (loc, name, return_type, params, typed_body)
 
-let params_to_types params =
-  List.map (fun (_, _, param_type) -> param_type) params
-
-let var_exists_in_env var_name env = Hashtbl.mem env var_name
-
-let get_var_in_env var_name env =
-  let has_found = Hashtbl.find_opt env var_name in
-  match has_found with
-  | Some x -> x
-  | None ->
-      Printf.eprintf "Unable to find variable %s\n" var_name;
-      exit (-1)
-
-let get_func_type_from_defs func_name func_defs =
-  let has_found =
-    List.find_opt
-      (fun (Ast.Func (_, name, _, _, _, _)) -> name = func_name)
-      func_defs
-  in
-  match has_found with
-  | Some f -> f
-  | None ->
-      Printf.eprintf "Unable to get type of undefined function\n";
-      exit (-1)
-
-(* Check whether or not a struct has been declared *)
-let struct_exists struct_name structs =
-  let has_found =
-    List.find_opt
-      (fun (Ast.Struct (_, name, _, _)) -> name = struct_name)
-      structs
-  in
-  match has_found with Some _ -> true | None -> false
-
-(* Attempt to get a struct from list by name *)
-let get_struct struct_name structs =
-  let has_found =
-    List.find_opt
-      (fun (Ast.Struct (_, name, _, _)) -> name = struct_name)
-      structs
-  in
-  match has_found with
-  | Some s -> s
-  | None ->
-      Printf.eprintf "Unable to get undefined struct\n";
-      exit (-1)
-
-(* Check whether or not a field exists in a defined struct *)
-let struct_field_exists (Ast.Struct (_, _, _, fields)) struct_field =
-  let has_found =
-    List.find_opt (fun (Ast.StructField (_, n, _)) -> n = struct_field) fields
-  in
-  match has_found with Some _ -> true | None -> false
-
-(* Get field within a defined struct *)
-let get_struct_field (Ast.Struct (_, _, _, f)) struct_field =
-  let has_found =
-    List.find_opt (fun (Ast.StructField (_, n, _)) -> n = struct_field) f
-  in
-  match has_found with
-  | Some f -> f
-  | None ->
-      Printf.eprintf "Unable to get undefined struct field\n";
-      exit (-1)
-
-let rec get_nth_layer_of_array_type loc arr_type n =
-  if n = 0 then arr_type
-  else
-    match arr_type with
-    | T_array t -> get_nth_layer_of_array_type loc t (n - 1)
-    | _ ->
-        Printf.eprintf "%s\nUnable to get array sub-type\n" (string_of_loc loc);
-        exit (-1)
-
-(* Type checking for the entire program *)
-let rec type_program program =
-  ( match Generics.type_generics_usage_program program with
-  | Ok () -> ()
-  | Error e ->
-      Printf.eprintf "%s\n" e;
-      exit (-1) );
-  match program with
-  | structs, funcs ->
-      let struct_defs = structs in
-      (type_structs structs struct_defs, type_funcs funcs funcs struct_defs)
-
-(* Type checking for all declared structs *)
-and type_structs structs struct_defs =
-  List.map (fun s -> type_struct s struct_defs) structs
-
-(* Type checking for structs *)
-and type_struct (Ast.Struct (loc, struct_name, maybe_generic, struct_fields))
-    struct_defs =
+let type_struct funcs structs (Ast.Struct (loc, name, generic, fields)) =
+  let ctx = { funcs; structs; return_type = T_void } in
+  let seen = Hashtbl.create 8 in
   let typed_fields =
-    List.map (fun f -> type_struct_field f struct_defs) struct_fields
+    List.map
+      (fun (Ast.StructField (loc, field, t)) ->
+        if Hashtbl.mem seen field then error ~loc "Struct %s has two fields named %s" name field;
+        Hashtbl.add seen field ();
+        check_type ~loc ctx t;
+        TStructField (loc, field, t))
+      fields
   in
-  let struct_type =
-    T_obj
-      ( struct_name,
-        match maybe_generic with
-        | Some Ast.Generic -> Some T_generic
-        | None -> None )
-  in
-  TStruct (loc, struct_name, struct_type, typed_fields)
+  let param = Option.map (fun Ast.Generic -> T_generic) generic in
+  TStruct (loc, name, T_obj (name, param), typed_fields)
 
-(* Type checking for all defined fields in a struct *)
-and type_struct_field (Ast.StructField (loc, field_name, field_type))
-    struct_defs =
-  let t =
-    match field_type with
-    | T_obj (f, _) ->
-        if struct_exists f struct_defs then field_type
-        else (
-          Printf.eprintf "Written type is not defined\n";
-          exit (-1) )
-    | f -> f
-  in
-  TStructField (loc, field_name, t)
+let check_unique what names =
+  let seen = Hashtbl.create 16 in
+  List.iter
+    (fun (loc, name) ->
+      if Hashtbl.mem seen name then error ~loc "%s %s is defined more than once" what name;
+      Hashtbl.add seen name ())
+    names
 
-(* Apply type checking for all declared functions *)
-and type_funcs funcs func_defs struct_defs =
-  List.map (fun f -> type_func f func_defs struct_defs) funcs
-
-(* Type checking for functions *)
-and type_func (Ast.Func (loc, func_name, _, func_type, func_params, func_body))
-    func_defs struct_defs =
-  let t_body, return_type =
-    type_block ~func_body ~func_defs ~block_type:T_void ~struct_defs
-      ~type_env:(init_env_with_params func_params)
-  in
-  if return_type = func_type || return_type = T_any then
-    TFunc (loc, func_name, func_type, func_params, t_body)
-  else (
-    Printf.eprintf
-      "%s\nFunction body return type doesn't match declared return type\n"
-      (string_of_loc loc);
-    exit (-1) )
-
-(* Type checking for block bodies *)
-and type_block ~func_body ?(block_type = T_void) ~func_defs ~struct_defs
-    ~type_env =
-  match func_body with
-  | [] -> ([], T_void)
-  | [ stmt ] -> (
-      match type_stmt stmt func_defs struct_defs type_env with
-      | TReturn (loc, t_expr, return_type), stmt_type ->
-          ([ TReturn (loc, t_expr, return_type) ], stmt_type)
-      | t_stmt, stmt_type -> ([ t_stmt ], stmt_type) )
-  | stmt :: stmts ->
-      let t_stmt, stmt_type = type_stmt stmt func_defs struct_defs type_env in
-      let env' =
-        match (t_stmt, stmt_type) with
-        | t_stmt', _ -> (
-            match t_stmt' with
-            | TDeclare (_, (var_name, var_type, _)) ->
-                Hashtbl.add type_env var_name var_type;
-                type_env
-            | _ -> type_env )
-      in
-      let t_stmts, block_type' =
-        type_block ~func_body:stmts ~block_type ~func_defs ~struct_defs
-          ~type_env:env'
-      in
-      (t_stmt :: t_stmts, block_type')
-
-(* Type checking for statements *)
-and type_stmt stmt func_defs struct_defs type_env =
-  match stmt with
-  | Ast.Declare (loc, var_name, var_type, var_expr) ->
-      if not (var_exists_in_env var_name type_env) then (
-        match (var_type, var_expr) with
-        | Some type_annotation, Some expr ->
-            let typed_expr, expr_type =
-              type_expr expr func_defs struct_defs type_env
-            in
-            if type_annotation = expr_type then
-              ( TDeclare (loc, (var_name, type_annotation, Some typed_expr)),
-                T_void )
-            else (
-              Printf.eprintf "%s\nAnnoted type does not match expression\n"
-                (string_of_loc loc);
-              Printf.eprintf "Expected: %s\nGot: %s\n"
-                (type_to_string type_annotation)
-                (type_to_string expr_type);
-              exit (-1) )
-        | Some type_annotation, None ->
-            (TDeclare (loc, (var_name, type_annotation, None)), T_void)
-        | None, Some expr ->
-            let typed_expr, expr_type =
-              type_expr expr func_defs struct_defs type_env
-            in
-            (TDeclare (loc, (var_name, expr_type, Some typed_expr)), T_void)
-        | None, None ->
-            Printf.eprintf
-              "%s\n\
-               Variable declaration without explicit type or inferrable \
-               expression not valid\n"
-              (string_of_loc loc);
-            exit (-1) )
-      else (
-        Printf.eprintf "%s\nVariable, %s, declared twice\n" (string_of_loc loc)
-          var_name;
-        exit (-1) )
-  | Ast.Assign (loc, identifier, var_expr) -> (
-      let typed_id, id_type = type_identifier identifier struct_defs type_env in
-      let typed_expr, expr_type =
-        type_expr var_expr func_defs struct_defs type_env
-      in
-      match expr_type with
-      | T_any -> (TAssign (loc, (typed_id, expr_type, typed_expr)), T_void)
-      | _ ->
-          if id_type = expr_type then
-            (TAssign (loc, (typed_id, expr_type, typed_expr)), T_void)
-          else (
-            Printf.eprintf "%s\nAssignment type does not match variable type\n"
-              (string_of_loc loc);
-            Printf.eprintf "Expected: %s\nGot: %s\n" (type_to_string id_type)
-              (type_to_string expr_type);
-            exit (-1) ) )
-  | Ast.ArrayAssign (loc, arr_access, expr) ->
-      let typed_access, access_type =
-        type_arr_access arr_access loc func_defs struct_defs type_env
-      in
-      let typed_expr, expr_type =
-        type_expr expr func_defs struct_defs type_env
-      in
-      if access_type = expr_type then
-        (TArrayAssign (loc, (typed_access, typed_expr)), T_void)
-      else (
-        Printf.eprintf "%s\nUnable to assign to undeclared variable 245\n"
-          (string_of_loc loc);
-        Printf.eprintf "Expected: %s\nGot: %s\n"
-          (type_to_string access_type)
-          (type_to_string expr_type);
-        exit (-1) )
-  | Ast.Print (loc, expr) ->
-      let typed_expr, _ = type_expr expr func_defs struct_defs type_env in
-      (TPrint (loc, typed_expr), T_void)
-  | Ast.Println (loc, expr) ->
-      let typed_expr, _ = type_expr expr func_defs struct_defs type_env in
-      (TPrintln (loc, typed_expr), T_void)
-  | Ast.If (loc, condition, block, block') ->
-      let typed_condition, condition_type =
-        type_expr condition func_defs struct_defs type_env
-      in
-      if condition_type = T_bool then
-        let typed_block, block_type =
-          type_block ~func_body:block ~block_type:T_void ~func_defs ~struct_defs
-            ~type_env
-        in
-        match block' with
-        | Some b -> (
-            let typed_block', block_type' =
-              type_block ~func_body:b ~block_type:T_void ~func_defs ~struct_defs
-                ~type_env
-            in
-            match (block_type, block_type') with
-            | T_any, T_any | T_any, _ | _, T_any ->
-                ( TIf
-                    ( loc,
-                      typed_condition,
-                      block_type',
-                      typed_block,
-                      Some typed_block' ),
-                  block_type' )
-            | _ ->
-                if block_type = block_type' then
-                  ( TIf
-                      ( loc,
-                        typed_condition,
-                        block_type',
-                        typed_block,
-                        Some typed_block' ),
-                    block_type' )
-                else (
-                  Printf.eprintf
-                    "%s\nIf/Then statement blocks are not of the same type\n"
-                    (string_of_loc loc);
-                  Printf.eprintf "If block: %s\nElse block: %s\n"
-                    (type_to_string block_type)
-                    (type_to_string block_type');
-                  exit (-1) ) )
-        | None ->
-            ( TIf (loc, typed_condition, block_type, typed_block, None),
-              block_type )
-      else (
-        Printf.eprintf "%s\nCondition is not boolean\n" (string_of_loc loc);
-        Printf.eprintf "Got: %s\nRequired: %s\n"
-          (type_to_string condition_type)
-          (type_to_string T_bool);
-        exit (-1) )
-  | Ast.While (loc, condition, block) ->
-      let typed_condition, condition_type =
-        type_expr condition func_defs struct_defs type_env
-      in
-      if condition_type = T_bool then
-        let typed_block, block_type =
-          type_block ~func_body:block ~block_type:T_void ~func_defs ~struct_defs
-            ~type_env
-        in
-        (TWhile (loc, typed_condition, block_type, typed_block), block_type)
-      else (
-        Printf.eprintf "%s\nCondition is not boolean\n" (string_of_loc loc);
-        Printf.eprintf "Got: %s\nRequired: %s\n"
-          (type_to_string condition_type)
-          (type_to_string T_bool);
-        exit (-1) )
-  | Ast.Call (loc, func_name, maybe_type_expr, func_params) -> (
-      let maybe_instantiated_function =
-        Generics.instantiate_maybe_generic_function_def maybe_type_expr
-          (get_func_type_from_defs func_name func_defs)
-      in
-      match maybe_instantiated_function with
-      | Ok instantiated_function ->
-          let typed_params, param_types =
-            type_call_params func_params func_defs struct_defs type_env
-          in
-          let (Ast.Func (_, _, _, func_type, func_params, _)) =
-            instantiated_function
-          in
-          if List.rev param_types = params_to_types func_params then
-            (TCall (loc, (func_name, func_type, typed_params)), T_void)
-          else (
-            Printf.eprintf
-              "%s\n\
-               Function call parameter types do not match defined types\n\
-               Expected: %s\n\
-               Got: %s\n"
-              (string_of_loc loc)
-              (String.concat ", "
-                 (List.map type_to_string (params_to_types func_params)))
-              (String.concat ", "
-                 (List.map type_to_string (List.rev param_types)));
-            exit (-1) )
-      | Error e ->
-          Printf.eprintf "%s\n%s\n" (string_of_loc loc) e;
-          exit (-1) )
-  | Ast.Return (loc, expr) ->
-      let typed_expr, expr_type =
-        type_expr expr func_defs struct_defs type_env
-      in
-      (TReturn (loc, typed_expr, expr_type), expr_type)
-  | Ast.Pass loc -> (TPass loc, T_void)
-
-(* Type checking for function call parameters *)
-and type_call_params params func_defs struct_defs type_env =
-  List.fold_left
-    (fun (exprs, types) expr ->
-      let typed_expr, expr_type =
-        type_expr expr func_defs struct_defs type_env
-      in
-      (typed_expr :: exprs, expr_type :: types))
-    ([], []) params
-
-(* Type checking for values within arrays *)
-and type_array arr func_defs struct_defs type_env =
-  let open List in
-  let typed_exprs =
-    map
-      (fun e ->
-        match type_expr e func_defs struct_defs type_env with
-        | typed_expr, expr_type -> (typed_expr, expr_type))
-      arr
-  in
-  let e, t = split typed_exprs in
-  let types =
-    filter (fun t -> get_array_base_type t <> T_void) (sort_uniq compare t)
-  in
-  match length types with
-  | 0 -> (e, [ T_void ])
-  | 1 -> (e, types)
-  | _ ->
-      Printf.eprintf "Array contains values of more than one type\n";
-      exit (-1)
-
-(* Type checking for array declarations *)
-and type_arr_dec dec =
-  match dec with
-  | Ast.SingleDim (t, s) -> (TSingleDim (t, s), T_array t)
-  | Ast.MultiDim (a, s) ->
-      let arr_dec, t = type_arr_dec a in
-      (TMultiDim (arr_dec, s), T_array t)
-
-and type_arr_access (a, exprs) loc func_defs struct_defs type_env =
-  let typed_id, id_type = type_identifier a struct_defs type_env in
-  let access_type =
-    get_nth_layer_of_array_type loc id_type (List.length exprs)
-  in
-  ( ( typed_id,
-      List.map
-        (fun e ->
-          let typed_expr, _ = type_expr e func_defs struct_defs type_env in
-          typed_expr)
-        exprs ),
-    access_type )
-
-(* Type checking for object fields *)
-and type_fields fields struct_def =
-  match fields with
-  | [] ->
-      Printf.eprintf "Unable to get type of non-existent field";
-      exit 1
-  | [ field ] ->
-      let (Ast.StructField (_, _, field_type)) =
-        get_struct_field struct_def field
-      in
-      [ (field, field_type) ]
-  | field :: fields -> (
-      let (Ast.StructField (_, _, field_type)) =
-        get_struct_field struct_def field
-      in
-      match field_type with
-      | T_obj _ -> [ (field, field_type) ] @ type_fields fields struct_def
-      | _ ->
-          let (Ast.Struct (_, struct_name, _, _)) = struct_def in
-          Printf.eprintf "Unable to get field, %s, for non-object variable, %s"
-            field struct_name;
-          exit (-1) )
-
-(* Type checking for variable identifiers *)
-and type_identifier id struct_defs type_env =
-  match id with
-  | Ast.Var i ->
-      let var_type = get_var_in_env i type_env in
-      (TVar (i, var_type), var_type)
-  | Ast.ObjField (i, f) -> (
-      let var_type = get_var_in_env i type_env in
-      match var_type with
-      | T_obj (obj, _) ->
-          let struct_def = get_struct obj struct_defs in
-          let typed_fields = type_fields f struct_def in
-          let _, field_type = List.hd (List.rev typed_fields) in
-          (TObjField (i, var_type, typed_fields), field_type)
-      | _ ->
-          Printf.eprintf "Unable to get field(s) for non-object variable, %s" i;
-          exit (-1) )
-
-(* Type checking for struct field initialisation *)
-and type_struct_field_init field struct_def func_defs struct_defs type_env =
-  let field_name, field_expr = field in
-  if struct_field_exists struct_def field_name then
-    let (Ast.StructField (loc, _, field_type)) =
-      get_struct_field struct_def field_name
-    in
-    let typed_field_expr, field_expr_type =
-      type_expr field_expr func_defs struct_defs type_env
-    in
-    if field_type = field_expr_type then
-      (field_name, field_expr_type, typed_field_expr)
-    else (
-      Printf.eprintf
-        "%s\nField expression does not match defined struct field\n"
-        (string_of_loc loc);
-      Printf.eprintf "Expected: %s\nGot: %s\n"
-        (type_to_string field_type)
-        (type_to_string field_expr_type);
-      exit (-1) )
-  else (
-    Printf.eprintf
-      "Unable to initialise struct field, %s, that does not exist in struct\n"
-      field_name;
-    exit (-1) )
-
-(* Type checking for single expressions *)
-and type_expr expr func_defs struct_defs type_env =
-  match expr with
-  | Ast.Null loc -> (TNull loc, T_any)
-  | Ast.Input loc -> (TInput loc, T_int)
-  | Ast.Num (loc, i) -> (TNum (loc, i), T_int)
-  | Ast.FNum (loc, f) -> (TFNum (loc, f), T_float)
-  | Ast.Bool (loc, b) -> (TBool (loc, b), T_bool)
-  | Ast.Str (loc, s) -> (TStr (loc, s), T_string)
-  | Ast.Identifier (loc, i) ->
-      let typed_id, id_type = type_identifier i struct_defs type_env in
-      (TIdentifier (loc, typed_id), id_type)
-  | Ast.Array (loc, exprs) ->
-      let typed_exprs, arr_types =
-        type_array exprs func_defs struct_defs type_env
-      in
-      let arr_type = T_array (List.hd arr_types) in
-      (TArray (loc, arr_type, typed_exprs), arr_type)
-  | Ast.ArrayAccess (loc, a) ->
-      let typed_access, access_type =
-        type_arr_access a loc func_defs struct_defs type_env
-      in
-      (TArrayAccess (loc, access_type, typed_access), access_type)
-  | Ast.ArrayDec (loc, a) ->
-      let arr_dec, t = type_arr_dec a in
-      (TArrayDec (loc, t, arr_dec), t)
-  | Ast.Binop (loc, b, e, e') ->
-      let typed_expr, expr_type = type_expr e func_defs struct_defs type_env in
-      let typed_expr', expr_type' =
-        type_expr e' func_defs struct_defs type_env
-      in
-      if expr_type = expr_type' then (
-        match expr_type with
-        | T_int -> (
-            match b with
-            | Add ->
-                ( TBinop (loc, expr_type, TAdd, typed_expr, typed_expr'),
-                  expr_type )
-            | Mult ->
-                ( TBinop (loc, expr_type, TMult, typed_expr, typed_expr'),
-                  expr_type )
-            | Div ->
-                ( TBinop (loc, expr_type, TDiv, typed_expr, typed_expr'),
-                  expr_type )
-            | Sub ->
-                ( TBinop (loc, expr_type, TSub, typed_expr, typed_expr'),
-                  expr_type )
-            | Mod ->
-                ( TBinop (loc, expr_type, TMod, typed_expr, typed_expr'),
-                  expr_type )
-            | LessThan ->
-                ( TBinop (loc, expr_type, TLessThan, typed_expr, typed_expr'),
-                  T_bool )
-            | GreaterThan ->
-                ( TBinop (loc, expr_type, TGreaterThan, typed_expr, typed_expr'),
-                  T_bool )
-            | LessThanEq ->
-                ( TBinop (loc, expr_type, TLessThanEq, typed_expr, typed_expr'),
-                  T_bool )
-            | GreaterThanEq ->
-                ( TBinop
-                    (loc, expr_type, TGreaterThanEq, typed_expr, typed_expr'),
-                  T_bool )
-            | BEquals ->
-                ( TBinop (loc, expr_type, TBEquals, typed_expr, typed_expr'),
-                  T_bool )
-            | BNequals ->
-                ( TBinop (loc, expr_type, TBNequals, typed_expr, typed_expr'),
-                  T_bool )
-            | _ ->
-                Printf.eprintf
-                  "%s\nUnable to perform binary operation on given type\n"
-                  (string_of_loc loc);
-                Printf.eprintf "Got: %s\n" (type_to_string expr_type);
-                exit (-1) )
-        | T_float -> (
-            match b with
-            | Add ->
-                ( TBinop (loc, expr_type, TAdd, typed_expr, typed_expr'),
-                  expr_type )
-            | Mult ->
-                ( TBinop (loc, expr_type, TMult, typed_expr, typed_expr'),
-                  expr_type )
-            | Div ->
-                ( TBinop (loc, expr_type, TDiv, typed_expr, typed_expr'),
-                  expr_type )
-            | Sub ->
-                ( TBinop (loc, expr_type, TSub, typed_expr, typed_expr'),
-                  expr_type )
-            | LessThan ->
-                ( TBinop (loc, expr_type, TLessThan, typed_expr, typed_expr'),
-                  T_bool )
-            | GreaterThan ->
-                ( TBinop (loc, expr_type, TGreaterThan, typed_expr, typed_expr'),
-                  T_bool )
-            | LessThanEq ->
-                ( TBinop (loc, expr_type, TLessThanEq, typed_expr, typed_expr'),
-                  T_bool )
-            | GreaterThanEq ->
-                ( TBinop
-                    (loc, expr_type, TGreaterThanEq, typed_expr, typed_expr'),
-                  T_bool )
-            | BEquals ->
-                ( TBinop (loc, expr_type, TBEquals, typed_expr, typed_expr'),
-                  T_bool )
-            | BNequals ->
-                ( TBinop (loc, expr_type, TBNequals, typed_expr, typed_expr'),
-                  T_bool )
-            | _ ->
-                Printf.eprintf
-                  "%s\nUnable to perform binary operation on given type\n"
-                  (string_of_loc loc);
-                Printf.eprintf "Got: %s\n" (type_to_string expr_type);
-                exit (-1) )
-        | T_string -> (
-            match b with
-            | Add ->
-                ( TBinop (loc, expr_type, TAdd, typed_expr, typed_expr'),
-                  expr_type )
-            | BEquals ->
-                ( TBinop (loc, expr_type, TBEquals, typed_expr, typed_expr'),
-                  T_bool )
-            | BNequals ->
-                ( TBinop (loc, expr_type, TBNequals, typed_expr, typed_expr'),
-                  T_bool )
-            | _ ->
-                Printf.eprintf
-                  "%s\nUnable to perform binary operation on given type\n"
-                  (string_of_loc loc);
-                Printf.eprintf "Got: %s\n" (type_to_string expr_type);
-                exit (-1) )
-        | T_char -> (
-            match b with
-            | BEquals ->
-                ( TBinop (loc, expr_type, TBEquals, typed_expr, typed_expr'),
-                  T_bool )
-            | BNequals ->
-                ( TBinop (loc, expr_type, TBNequals, typed_expr, typed_expr'),
-                  T_bool )
-            | _ ->
-                Printf.eprintf
-                  "%s\nUnable to perform binary operation on given type\n"
-                  (string_of_loc loc);
-                Printf.eprintf "Got: %s\n" (type_to_string expr_type);
-                exit (-1) )
-        | T_array _ -> (
-            match b with
-            | BEquals ->
-                ( TBinop (loc, expr_type, TBEquals, typed_expr, typed_expr'),
-                  T_bool )
-            | BNequals ->
-                ( TBinop (loc, expr_type, TBNequals, typed_expr, typed_expr'),
-                  T_bool )
-            | _ ->
-                Printf.eprintf
-                  "%s\nUnable to perform binary operation on given type\n"
-                  (string_of_loc loc);
-                Printf.eprintf "Got: %s\n" (type_to_string expr_type);
-                exit (-1) )
-        | T_obj _ -> (
-            match b with
-            | BEquals ->
-                ( TBinop (loc, expr_type, TBEquals, typed_expr, typed_expr'),
-                  T_bool )
-            | BNequals ->
-                ( TBinop (loc, expr_type, TBNequals, typed_expr, typed_expr'),
-                  T_bool )
-            | _ ->
-                Printf.eprintf
-                  "%s\nUnable to perform binary operation on given type\n"
-                  (string_of_loc loc);
-                Printf.eprintf "Got: %s\n" (type_to_string expr_type);
-                exit (-1) )
-        | T_bool ->
-            ( TBinop
-                ( loc,
-                  expr_type,
-                  ( match b with
-                  | BAnd -> TBAnd
-                  | BOr -> TBOr
-                  | BEquals -> TBEquals
-                  | BNequals -> TBNequals
-                  | _ ->
-                      Printf.eprintf
-                        "%s\nUnable to perform binary operation on given type\n"
-                        (string_of_loc loc);
-                      Printf.eprintf "Got: %s\n" (type_to_string expr_type);
-                      exit (-1) ),
-                  typed_expr,
-                  typed_expr' ),
-              T_bool )
-        | _ ->
-            Printf.eprintf
-              "%s\nUnable to perform binary operation on given type\n"
-              (string_of_loc loc);
-            Printf.eprintf "Got: %s\n" (type_to_string expr_type);
-            exit (-1) )
-      else (
-        Printf.eprintf "%s\nLHS and RHS of binary operation do not match\n"
-          (string_of_loc loc);
-        Printf.eprintf "LHS: %s\nRHS: %s\n" (type_to_string expr_type)
-          (type_to_string expr_type');
-        exit (-1) )
-  | Ast.AssignCall (loc, func_name, maybe_type_expr, func_params) -> (
-      let maybe_instantiated_function =
-        Generics.instantiate_maybe_generic_function_def maybe_type_expr
-          (get_func_type_from_defs func_name func_defs)
-      in
-      match maybe_instantiated_function with
-      | Ok instantiated_function ->
-          let typed_params, param_types =
-            type_call_params func_params func_defs struct_defs type_env
-          in
-          let (Ast.Func (_, _, _, func_type, func_params, _)) =
-            instantiated_function
-          in
-          if param_types = params_to_types func_params then
-            (TAssignCall (loc, (func_name, func_type, typed_params)), func_type)
-          else (
-            Printf.eprintf
-              "%s\n\
-               Function call parameter types do not match defined types\n\
-               Expected: %s\n\
-               Got: %s" (string_of_loc loc)
-              (String.concat ", "
-                 (List.map type_to_string (params_to_types func_params)))
-              (String.concat ", " (List.map type_to_string param_types));
-            exit (-1) )
-      | Error e ->
-          Printf.eprintf "%s\n%s\n" (string_of_loc loc) e;
-          exit (-1) )
-  | Ast.StructInit (loc, struct_name, maybe_type_expr, struct_fields) -> (
-      let maybe_instantiated_struct_def =
-        Generics.instantiate_maybe_generic_struct_def maybe_type_expr
-          (get_struct struct_name struct_defs)
-      in
-      match maybe_instantiated_struct_def with
-      | Ok instantiated_struct_def ->
-          let typed_struct_fields =
-            List.map
-              (fun f ->
-                type_struct_field_init f instantiated_struct_def func_defs
-                  struct_defs type_env)
-              struct_fields
-          in
-          ( TStructInit
-              ( loc,
-                struct_name,
-                T_obj (struct_name, maybe_type_expr),
-                typed_struct_fields ),
-            T_obj (struct_name, maybe_type_expr) )
-      | Error e ->
-          Printf.eprintf "%s\n%s\n" (string_of_loc loc) e;
-          exit (-1) )
+let type_program ((structs, funcs) as program : Ast.prog) : t_prog =
+  (match Generics.type_generics_usage_program program with
+  | Ok () -> ()
+  | Error e -> error "%s" e);
+  check_unique "Struct" (List.map (fun (Ast.Struct (loc, n, _, _)) -> (loc, n)) structs);
+  check_unique "Function" (List.map (fun (Ast.Func (loc, n, _, _, _, _)) -> (loc, n)) funcs);
+  (match List.find_opt (fun (Ast.Func (_, n, _, _, _, _)) -> n = "main") funcs with
+  | None -> error "Program has no main function"
+  | Some (Ast.Func (loc, _, generic, t, params, _)) ->
+      if generic <> None || params <> [] || t <> T_void then
+        error ~loc "main must be declared as `func main() void`");
+  (List.map (type_struct funcs structs) structs, List.map (type_func funcs structs) funcs)

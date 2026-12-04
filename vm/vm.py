@@ -205,7 +205,12 @@ class VM(object):
                 value = Array(n_elems)
                 elem = frame.stack_pop()
                 for i in range(n_elems):
-                    value.set_value_at(i, elem)
+                    # Each slot gets its own copy of a nested array (rows of
+                    # T[m][n] must not alias each other).
+                    if isinstance(elem, Array):
+                        value.set_value_at(i, elem.copy())
+                    else:
+                        value.set_value_at(i, elem)
                 frame.stack_push(value)
             elif opcode == OpCode.LOAD_FROM_ARRAY:
                 idx = frame.stack_pop()

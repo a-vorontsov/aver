@@ -1,3 +1,5 @@
+from rpython.rlib.rfloat import formatd, DTSF_ADD_DOT_0
+
 from primitive_object import PrimitiveObject
 from boolean import Boolean
 from null import Null
@@ -18,7 +20,9 @@ class Float(PrimitiveObject):
         return self.value
 
     def get_string(self):
-        return str(self.value)
+        # Shortest repr that round-trips (as Python's repr). str() would
+        # differ between the untranslated VM and the translated binary.
+        return formatd(self.value, "r", 0, DTSF_ADD_DOT_0)
 
     def _rhs(self, rhs, op):
         if not isinstance(rhs, Float):

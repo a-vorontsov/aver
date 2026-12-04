@@ -43,13 +43,29 @@ type instruction =
 
 type bytecode = instruction list
 
+(* Bytecode is one instruction per line with tab-separated fields, so string
+   and char constants escape backslash, newline, tab, carriage return and NUL.
+   vm/main.py reverses this in unescape(). *)
+let escape s =
+  let b = Buffer.create (String.length s) in
+  String.iter
+    (function
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\t' -> Buffer.add_string b "\\t"
+      | '\r' -> Buffer.add_string b "\\r"
+      | '\000' -> Buffer.add_string b "\\0"
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.contents b
+
 let as_string = function
   | LOAD_CONST i -> sprintf "0\t%d" i
   | LOAD_CONST_I i -> sprintf "1\t%d" i
-  | LOAD_CONST_F f -> sprintf "2\t%f" f
+  | LOAD_CONST_F f -> sprintf "2\t%.17g" f
   | LOAD_CONST_B b -> sprintf "3\t%b" b
-  | LOAD_CONST_C c -> sprintf "4\t%c" c
-  | LOAD_CONST_S s -> sprintf "5\t%s" s
+  | LOAD_CONST_C c -> sprintf "4\t%s" (escape (String.make 1 c))
+  | LOAD_CONST_S s -> sprintf "5\t%s" (escape s)
   | LOAD_VAR i -> sprintf "6\t%d" i
   | ADD -> "7"
   | MULTIPLY -> "8"

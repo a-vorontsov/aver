@@ -30,6 +30,7 @@
 %left BEQUALS BNEQUALS GT GE LT LE
 %left PLUS MINUS
 %left DIV TIMES MOD
+%nonassoc UMINUS
 
 %start <Ast.prog> prog
 %%
@@ -170,6 +171,7 @@ expr:
     | x = ID maybe_param = parameterised_type? LPAREN p = separated_list(COMMA, expr) RPAREN { AssignCall ($startpos, x, maybe_param, p) }
 
     | e1 = expr b = binop e2 = expr { Binop($startpos, b, e1, e2) }
+    | MINUS e = expr %prec UMINUS { Neg ($startpos, e) }
 
 identifier:
     | id = ID { Var id }

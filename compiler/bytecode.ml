@@ -1,341 +1,197 @@
 open Tast
 open Instruction
-open Table
 open Types
 
-let rec findi x lst acc =
-  match lst with
-  | [] ->
-      Printf.eprintf "Not found";
-      exit (-1)
-  | h :: t -> if x = h then acc else findi x t (1 + acc)
+(* The type checker has already rejected invalid programs, so failures here
+   are compiler bugs. *)
+let internal_error msg = failwith ("code generation: " ^ msg)
 
-let structs_table = Hashtbl.create 32
+(* Struct name -> field names in declaration order (a field's index is its
+   slot in the VM object). *)
+let structs_table : (string, string list) Hashtbl.t = Hashtbl.create 32
 
-let fields_to_array fields =
-  List.map (fun (TStructField (_, n, t)) -> (n, t)) fields
+let insert_struct (TStruct (_, name, _, fields)) =
+  Hashtbl.replace structs_table name
+    (List.map (fun (TStructField (_, n, _)) -> n) fields)
 
-let insert_struct (TStruct (_, name, _, f)) =
-  Hashtbl.add structs_table name (fields_to_array f)
+let field_index struct_name field =
+  let rec find i = function
+    | [] -> internal_error (Printf.sprintf "no field %s.%s" struct_name field)
+    | f :: rest -> if f = field then i else find (i + 1) rest
+  in
+  match Hashtbl.find_opt structs_table struct_name with
+  | Some fields -> find 0 fields
+  | None -> internal_error ("unknown struct " ^ struct_name)
 
-let get_struct name =
-  let s = Hashtbl.find_opt structs_table name in
-  match s with
-  | Some s' -> s'
-  | None ->
-      Printf.eprintf "Unable to find struct in table";
-      exit (-1)
+let struct_name_of = function
+  | T_obj (name, _) -> name
+  | t -> internal_error ("field access on " ^ type_to_string t)
 
-let get_struct_field name field =
-  let fields = get_struct name in
-  findi field (List.map (fun (f, _) -> f) fields) 0
+(* Function name -> VM function id; main is always 0. Every function gets its
+   id before any code is generated, so calls may refer to later functions. *)
+let functions_table : (string, int) Hashtbl.t = Hashtbl.create 32
 
-let functions_table = Hashtbl.create 32
+let assign_function_ids funcs =
+  Hashtbl.reset functions_table;
+  let next = ref 1 in
+  List.iter
+    (fun (TFunc (_, name, _, _, _)) ->
+      if name = "main" then Hashtbl.replace functions_table name 0
+      else (
+        Hashtbl.replace functions_table name !next;
+        incr next))
+    funcs
 
-let functions_counter = ref 0
+let function_id name =
+  match Hashtbl.find_opt functions_table name with
+  | Some id -> id
+  | None -> internal_error ("unknown function " ^ name)
 
-let new_function () =
-  incr functions_counter;
-  !functions_counter
+(* GET_FIELD instructions that walk [fields] starting from a value of type
+   [start]; each field is paired with its own type. *)
+let field_getters start fields =
+  let _, code =
+    List.fold_left
+      (fun (owner, code) (field, field_type) ->
+        (field_type, code @ [ GET_FIELD (field_index (struct_name_of owner) field) ]))
+      (start, []) fields
+  in
+  code
 
-let insert_function f p =
-  if f = "main" then 0
-  else
-    let func = Hashtbl.find_opt functions_table (f, p) in
-    match func with
-    | Some func' -> func'
-    | None ->
-        let func' = new_function () in
-        Hashtbl.add functions_table (f, p) func';
-        func'
+(* All but the last element, and the last element, of a non-empty list. *)
+let split_last l =
+  match List.rev l with
+  | last :: rest -> (List.rev rest, last)
+  | [] -> internal_error "empty access path"
 
-let confirm_function f p =
-  let func = Hashtbl.find_opt functions_table (f, p) in
-  match func with Some func' -> func' | None -> exit (-1)
-
-let append_bc code bytecode = bytecode @ [ code ]
-
-let rec gen_struct_field_getters fields struct_name bytecode =
-  match fields with
-  | [] ->
-      Printf.eprintf "Unable to get empty field";
-      exit (-1)
-  | [ (field, _) ] ->
-      append_bc (GET_FIELD (get_struct_field struct_name field)) bytecode
-  | (field, field_type) :: fields -> (
-      match field_type with
-      | T_obj (name, _) ->
-          append_bc (GET_FIELD (get_struct_field struct_name field)) bytecode
-          @ gen_struct_field_getters fields name bytecode
-      | _ ->
-          Printf.eprintf "Unable to chain non-struct field";
-          exit (-1) )
-
-let rec gen_struct_field_setters fields struct_name bytecode =
-  match fields with
-  | [] ->
-      Printf.eprintf "Unable to set empty field";
-      exit (-1)
-  | [ (field, _) ] ->
-      append_bc (SET_FIELD (get_struct_field struct_name field)) bytecode
-  | (_, field_type) :: fields -> (
-      match field_type with
-      | T_obj (name, _) -> gen_struct_field_setters fields name bytecode
-      | _ ->
-          Printf.eprintf "Unable to chain non-struct field";
-          exit (-1) )
-
-let rec gen_identifier_bytecode identifier vars_table bytecode =
-  match identifier with
-  | TVar (v, _) -> append_bc (LOAD_VAR (vars_table#get v)) bytecode
-  | TObjField (v, t, fields) -> (
-      match t with
-      | T_obj (name, _) ->
-          append_bc (LOAD_VAR (vars_table#get v)) bytecode
-          @ gen_struct_field_getters fields name bytecode
-      | _ ->
-          Printf.eprintf "Unable to get field from non-object value";
-          exit (-1) )
-
-and gen_array_access_bytecode (v, exprs) vars_table bytecode =
-  gen_identifier_bytecode v vars_table bytecode
-  @ List.fold_left
-      (fun acc e ->
-        acc @ gen_expr_bytecode e vars_table [] @ append_bc LOAD_FROM_ARRAY [])
-      [] exprs
-
-and gen_expr_bytecode expression vars_table bytecode =
-  match expression with
-  | TNull _ -> append_bc (LOAD_CONST 0) bytecode
-  | TInput _ -> append_bc INPUT bytecode
-  | TNum (_, i) -> append_bc (LOAD_CONST_I i) bytecode
-  | TFNum (_, f) -> append_bc (LOAD_CONST_F f) bytecode
-  | TBool (_, b) -> append_bc (LOAD_CONST_B b) bytecode
-  | TStr (_, s) -> append_bc (LOAD_CONST_S s) bytecode
-  | TIdentifier (_, v) -> gen_identifier_bytecode v vars_table bytecode
-  | TArray (_, _, elements) ->
-      List.fold_left
-        (fun acc elem -> acc @ gen_expr_bytecode elem vars_table [])
-        bytecode (List.rev elements)
-      @ append_bc (MAKE_ARRAY (List.length elements)) bytecode
-  | TArrayAccess (_, _, a) -> gen_array_access_bytecode a vars_table bytecode
-  | TArrayDec (_, _, dec) -> gen_arr_dec_bytecode dec bytecode
-  | TAssignCall (_, (name, _, params)) ->
-      gen_call_bytecode name params vars_table bytecode
-  | TBinop (_, t, op, x, y) ->
-      gen_expr_bytecode x vars_table bytecode
-      @ gen_expr_bytecode y vars_table bytecode
-      @ append_bc
-          ( match op with
-          | TAdd -> (
-              match t with T_int | T_float | T_string -> ADD | _ -> exit (-1) )
-          | TMult -> (
-              match t with T_int | T_float -> MULTIPLY | _ -> exit (-1) )
-          | TDiv -> (
-              match t with T_int | T_float -> DIVIDE | _ -> exit (-1) )
-          | TMod -> ( match t with T_int | T_float -> MOD | _ -> exit (-1) )
-          | TSub -> (
-              match t with T_int | T_float -> SUBTRACT | _ -> exit (-1) )
-          | TLessThan -> (
-              match t with T_int | T_float -> CMPLT | _ -> exit (-1) )
-          | TGreaterThan -> (
-              match t with T_int | T_float -> CMPGT | _ -> exit (-1) )
-          | TLessThanEq -> (
-              match t with T_int | T_float -> CMPLE | _ -> exit (-1) )
-          | TGreaterThanEq -> (
-              match t with T_int | T_float -> CMPGE | _ -> exit (-1) )
-          | TBEquals -> (
-              match t with
-              | T_int | T_float | T_string | T_char | T_bool | T_array _
-              | T_obj _ ->
-                  CMPEQ
-              | _ -> exit (-1) )
-          | TBNequals -> (
-              match t with
-              | T_int | T_float | T_string | T_char | T_bool | T_array _
-              | T_obj _ ->
-                  CMPNEQ
-              | _ -> exit (-1) )
-          | TBAnd -> ( match t with T_bool -> CMPAND | _ -> exit (-1) )
-          | TBOr -> ( match t with T_bool -> CMPOR | _ -> exit (-1) ) )
-          bytecode
-  | TStructInit (_, name, _, fields) ->
-      let f = get_struct name in
-      append_bc (MAKE_OBJECT (List.length f)) bytecode
-      @ List.fold_left
-          (fun acc (field, _, expr) ->
-            acc
-            @ gen_expr_bytecode expr vars_table []
-            @ [ SET_FIELD (get_struct_field name field) ])
-          bytecode fields
-
-and gen_arr_dec_bytecode dec bytecode =
-  match dec with
-  | TMultiDim (d, i) ->
-      gen_arr_dec_bytecode d bytecode @ append_bc (MAKE_EMPTY_ARRAY i) bytecode
-  | TSingleDim (t, i) ->
-      append_bc (gen_default_val t) bytecode
-      @ append_bc (MAKE_EMPTY_ARRAY i) bytecode
-
-and gen_assign_bytecode (id, _, expression) vars_table bytecode =
-  match id with
-  | TVar (name, _) ->
-      gen_expr_bytecode expression vars_table bytecode
-      @ append_bc (STORE_VAR (vars_table#get name)) bytecode
-  | TObjField (v, t, fields) -> (
-      match t with
-      | T_obj (name, _) ->
-          append_bc (LOAD_VAR (vars_table#get v)) bytecode
-          @ ( if List.length fields > 1 then
-              gen_struct_field_getters
-                (List.rev (List.tl (List.rev fields)))
-                name bytecode
-            else [] )
-          @ gen_expr_bytecode expression vars_table bytecode
-          @ List.rev (gen_struct_field_setters fields name bytecode)
-      | _ ->
-          Printf.eprintf "Unable to get field from non-object value";
-          exit (-1) )
-
-and gen_default_val t =
-  match t with
-  | T_any -> LOAD_CONST 0
+let default_value = function
   | T_int -> LOAD_CONST_I 0
   | T_float -> LOAD_CONST_F 0.0
   | T_bool -> LOAD_CONST_B false
-  | T_char -> LOAD_CONST_C '0'
+  | T_char -> LOAD_CONST_C '\000'
   | T_string -> LOAD_CONST_S ""
   | T_array _ -> MAKE_ARRAY 0
-  | T_void | _ ->
-      print_endline "Unable to assign void";
-      exit (-1)
+  | T_obj _ | T_null | T_generic -> LOAD_CONST 0 (* null *)
+  | T_void -> internal_error "variable of type void"
 
-and gen_declare_bytecode declaration vars_table bytecode =
-  match declaration with
-  | name, t, expression -> (
-      match expression with
-      | None ->
-          append_bc (gen_default_val t) bytecode
-          @ append_bc (STORE_VAR (vars_table#insert name)) bytecode
-      | Some e ->
-          gen_expr_bytecode e vars_table bytecode
-          @ append_bc (STORE_VAR (vars_table#insert name)) bytecode )
+let binop_instruction = function
+  | TAdd -> ADD
+  | TSub -> SUBTRACT
+  | TMult -> MULTIPLY
+  | TDiv -> DIVIDE
+  | TMod -> MOD
+  | TLessThan -> CMPLT
+  | TGreaterThan -> CMPGT
+  | TLessThanEq -> CMPLE
+  | TGreaterThanEq -> CMPGE
+  | TBEquals -> CMPEQ
+  | TBNequals -> CMPNEQ
+  | TBAnd -> CMPAND
+  | TBOr -> CMPOR
 
-and gen_condition_bytecode condition jump_to vars_table bytecode =
-  gen_expr_bytecode condition vars_table bytecode
-  @ append_bc (JUMP_TRUE jump_to) bytecode
+let gen_identifier vars = function
+  | TVar (v, _) -> [ LOAD_VAR (Table.get vars v) ]
+  | TObjField (v, t, fields) -> LOAD_VAR (Table.get vars v) :: field_getters t fields
 
-and gen_while_bytecode condition statement_list vars_table bytecode =
-  let stmts =
-    List.fold_left
-      (fun acc stmt -> acc @ gen_stmt_bytecode stmt vars_table [])
-      bytecode statement_list
+let rec gen_expr vars = function
+  | TNull _ -> [ LOAD_CONST 0 ]
+  | TInput _ -> [ INPUT ]
+  | TNum (_, i) -> [ LOAD_CONST_I i ]
+  | TFNum (_, f) -> [ LOAD_CONST_F f ]
+  | TBool (_, b) -> [ LOAD_CONST_B b ]
+  | TStr (_, s) -> [ LOAD_CONST_S s ]
+  | TIdentifier (_, id) -> gen_identifier vars id
+  | TArray (_, _, elements) ->
+      (* MAKE_ARRAY pops the first element first. *)
+      List.concat_map (gen_expr vars) (List.rev elements)
+      @ [ MAKE_ARRAY (List.length elements) ]
+  | TArrayAccess (_, _, (id, indices)) -> gen_array_path vars id indices
+  | TArrayDec (_, _, dec) -> gen_array_dec dec
+  | TAssignCall (_, (name, _, args)) -> gen_call vars name args
+  | TBinop (_, _, op, x, y) -> gen_expr vars x @ gen_expr vars y @ [ binop_instruction op ]
+  | TStructInit (_, name, _, fields) ->
+      MAKE_OBJECT (List.length (Hashtbl.find structs_table name))
+      :: List.concat_map
+           (fun (field, _, e) -> gen_expr vars e @ [ SET_FIELD (field_index name field) ])
+           fields
+
+(* Load id[i1]...[in]. *)
+and gen_array_path vars id indices =
+  gen_identifier vars id
+  @ List.concat_map (fun i -> gen_expr vars i @ [ LOAD_FROM_ARRAY ]) indices
+
+(* `T[d1][d2]...[dn]`: the outermost array has d1 elements. MAKE_EMPTY_ARRAY
+   copies a nested array fill value into each slot, so rows are not shared. *)
+and gen_array_dec dec =
+  let rec dims acc = function
+    | TSingleDim (t, n) -> (t, n :: acc)
+    | TMultiDim (d, n) -> dims (n :: acc) d
   in
-  let condition =
-    gen_condition_bytecode condition (List.length stmts + 1) vars_table bytecode
-  in
-  condition @ stmts
-  @ append_bc (JUMP (-(List.length stmts + List.length condition + 1))) bytecode
+  let base, sizes = dims [] dec in
+  default_value base :: List.rev_map (fun n -> MAKE_EMPTY_ARRAY n) sizes
 
-and gen_if_bytecode condition statements statements' vars_table bytecode =
-  let stmts_if =
-    List.fold_left
-      (fun acc stmt -> acc @ gen_stmt_bytecode stmt vars_table [])
-      bytecode statements
-  in
-  match statements' with
-  | Some s ->
-      let stmts_else =
-        List.fold_left
-          (fun acc stmt -> acc @ gen_stmt_bytecode stmt vars_table [])
-          bytecode s
-      in
-      let condition =
-        gen_condition_bytecode condition
-          (List.length stmts_if + 1)
-          vars_table bytecode
-      in
-      condition @ stmts_if
-      @ append_bc (JUMP (List.length stmts_else)) bytecode
-      @ stmts_else
-  | None ->
-      let condition =
-        gen_condition_bytecode condition (List.length stmts_if) vars_table
-          bytecode
-      in
-      condition @ stmts_if
+(* Arguments are pushed last to first: CALL pops them into parameter slots
+   0, 1, ... *)
+and gen_call vars name args =
+  List.concat_map (gen_expr vars) (List.rev args)
+  @ [ CALL (function_id name, List.length args) ]
 
-and gen_call_bytecode name params vars_table bytecode =
-  List.fold_left
-    (fun acc expr -> acc @ gen_expr_bytecode expr vars_table [])
-    bytecode params
-  @ append_bc
-      (CALL (confirm_function name (List.length params), List.length params))
-      bytecode
+let rec gen_stmt vars = function
+  | TDeclare (_, (name, t, init)) ->
+      let value = match init with Some e -> gen_expr vars e | None -> [ default_value t ] in
+      value @ [ STORE_VAR (Table.insert vars name) ]
+  | TAssign (_, (TVar (name, _), _, e)) -> gen_expr vars e @ [ STORE_VAR (Table.get vars name) ]
+  | TAssign (_, (TObjField (v, t, fields), _, e)) ->
+      (* Load the object owning the last field, then SET_FIELD (which pushes
+         the object back, so pop it). *)
+      let path, (field, _) = split_last fields in
+      let owner = match List.rev path with [] -> t | (_, ft) :: _ -> ft in
+      (LOAD_VAR (Table.get vars v) :: field_getters t path)
+      @ gen_expr vars e
+      @ [ SET_FIELD (field_index (struct_name_of owner) field); POP ]
+  | TArrayAssign (_, ((id, indices), e)) ->
+      (* STORE_TO_ARRAY pops the array, then the index, then the value, and
+         pushes the array back. *)
+      let path, last = split_last indices in
+      gen_expr vars e @ gen_expr vars last @ gen_array_path vars id path @ [ STORE_TO_ARRAY; POP ]
+  | TPrint (_, e) -> gen_expr vars e @ [ PRINT ]
+  | TPrintln (_, e) -> gen_expr vars e @ [ PRINTLN ]
+  | TIf (_, cond, _, then_block, else_block) -> (
+      let then_code = gen_block vars then_block in
+      match else_block with
+      | None -> gen_expr vars cond @ [ JUMP_TRUE (List.length then_code) ] @ then_code
+      | Some block ->
+          let else_code = gen_block vars block in
+          gen_expr vars cond
+          @ [ JUMP_TRUE (List.length then_code + 1) ]
+          @ then_code
+          @ [ JUMP (List.length else_code) ]
+          @ else_code)
+  | TWhile (_, cond, _, body) ->
+      let cond_code = gen_expr vars cond in
+      let body_code = gen_block vars body in
+      cond_code
+      @ [ JUMP_TRUE (List.length body_code + 1) ]
+      @ body_code
+      @ [ JUMP (-(List.length cond_code + List.length body_code + 2)) ]
+  | TCall (_, (name, t, args)) ->
+      gen_call vars name args @ if t = T_void then [] else [ POP ]
+  | TReturn (_, e, _) -> gen_expr vars e @ [ RETURN ]
+  | TPass _ -> []
 
-and gen_array_assign_getters exprs vars_table =
-  List.fold_left
-    (fun acc e ->
-      acc @ gen_expr_bytecode e vars_table [] @ append_bc LOAD_FROM_ARRAY [])
-    [] (List.rev exprs)
+and gen_block vars block =
+  Table.enter vars;
+  let code = List.concat_map (gen_stmt vars) block in
+  Table.leave vars;
+  code
 
-and gen_array_assign_setters exprs vars_table =
-  List.fold_left
-    (fun acc e ->
-      acc @ gen_expr_bytecode e vars_table [] @ append_bc STORE_TO_ARRAY [])
-    [] (List.rev exprs)
+let gen_function (TFunc (_, name, _, params, body)) =
+  let vars = Table.create () in
+  List.iter (fun (_, param, _) -> ignore (Table.insert vars param)) params;
+  (MAKE_FUNCTION (function_id name, List.length params) :: gen_block vars body) @ [ HALT ]
 
-and gen_stmt_bytecode statement vars_table bytecode =
-  match statement with
-  | TDeclare (_, declaration) ->
-      gen_declare_bytecode declaration vars_table bytecode
-  | TAssign (_, assignment) ->
-      gen_assign_bytecode assignment vars_table bytecode
-  | TArrayAssign (_, ((v, exprs), expression)) ->
-      ( if List.length exprs > 1 then
-        gen_array_assign_getters
-          (List.rev (List.tl (List.rev exprs)))
-          vars_table
-      else [] )
-      @ gen_expr_bytecode expression vars_table bytecode
-      @ gen_identifier_bytecode v vars_table bytecode
-      @ List.rev (gen_array_assign_setters exprs vars_table)
-      @ append_bc STORE_TO_ARRAY bytecode
-      @ append_bc POP bytecode
-  | TPrint (_, expression) ->
-      gen_expr_bytecode expression vars_table bytecode
-      @ append_bc PRINT bytecode
-  | TPrintln (_, expression) ->
-      gen_expr_bytecode expression vars_table bytecode
-      @ append_bc PRINTLN bytecode
-  | TIf (_, condition, _, statements, statements') ->
-      gen_if_bytecode condition statements statements' vars_table bytecode
-  | TWhile (_, condition, _, statements) ->
-      gen_while_bytecode condition statements vars_table bytecode
-  | TCall (_, (name, t, params)) -> (
-      gen_call_bytecode name params vars_table bytecode
-      @ match t with T_void -> [] | _ -> append_bc POP bytecode )
-  | TReturn (_, expression, _) ->
-      gen_expr_bytecode expression vars_table bytecode
-      @ append_bc RETURN bytecode
-  | TPass _ -> append_bc PASS bytecode
-
-and gen_func_bytecode func vars_table bytecode =
-  match func with
-  | TFunc (_, name, _, params, block) ->
-      List.iter (fun (_, param, _) -> ignore (vars_table#insert param)) params;
-      let function_name = insert_function name (List.length params) in
-      append_bc (MAKE_FUNCTION (function_name, List.length params)) bytecode
-      @ List.fold_left
-          (fun acc stmt -> acc @ gen_stmt_bytecode stmt vars_table [])
-          bytecode block
-      @ append_bc HALT bytecode
-
-and gen_functions ast bytecode =
-  List.fold_left
-    (fun acc funcs -> acc @ gen_func_bytecode funcs (new table) [])
-    bytecode ast
-
-and gen_bytecode ((structs, ast) : t_structs * t_funcs) =
+let gen_bytecode ((structs, funcs) : t_structs * t_funcs) =
+  Hashtbl.reset structs_table;
   List.iter insert_struct structs;
-  gen_functions ast [] @ [ CALL (0, 0) ]
+  assign_function_ids funcs;
+  List.concat_map gen_function funcs

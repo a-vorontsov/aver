@@ -7,3 +7,4 @@ bin
 logfile*
 *.avb
 .env
+_opam

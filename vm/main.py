@@ -30,6 +30,28 @@ class InvalidBytecodeFileException(Exception):
         return "Error: Invalid Aver Bytecode file\n%s\nFile:\t%s" % (self.msg, self.file)
 
 
+def unescape(text):
+    """Undo the compiler's escaping of string and char constants."""
+    result = []
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and i + 1 < len(text):
+            i += 1
+            c = text[i]
+            if c == "n":
+                c = "\n"
+            elif c == "t":
+                c = "\t"
+            elif c == "r":
+                c = "\r"
+            elif c == "0":
+                c = "\0"
+        result.append(c)
+        i += 1
+    return "".join(result)
+
+
 def make_literal(opcode, text):
     if opcode == OpCode.LOAD_CONST_I:
         return Integer(int(text))
@@ -38,10 +60,10 @@ def make_literal(opcode, text):
     elif opcode == OpCode.LOAD_CONST_B:
         return Boolean(text == "true")
     elif opcode == OpCode.LOAD_CONST_C:
-        return Char(text[0])
+        return Char(unescape(text)[0])
     else:
         assert opcode == OpCode.LOAD_CONST_S
-        return String(text)
+        return String(unescape(text))
 
 
 def make_function(name, params, body, returns_value):
@@ -62,8 +84,7 @@ def make_function(name, params, body, returns_value):
         opcode = int(ops[0])
 
         if OpCode.LOAD_CONST_I <= opcode and opcode <= OpCode.LOAD_CONST_S:
-            # A string constant may itself contain tabs, the field separator.
-            text = "\t".join(ops[1:])
+            text = ops[1] if len(ops) > 1 else ""
             key = "%d:%s" % (opcode, text)
             if key in literal_keys:
                 index = literal_keys.index(key)

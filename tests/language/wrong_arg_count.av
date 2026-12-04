@@ -1,0 +1,3 @@
+// expect-error: expects 2 argument(s), got 1
+func add(a int, b int) int { return a + b; }
+func main() void { println add(1); }

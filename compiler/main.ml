@@ -39,11 +39,15 @@ let parse_cmdline =
 let parse_file f =
   let input = open_in f in
   let filebuf = Lexing.from_channel input in
-  Printexc.record_backtrace true;
-  try Ok (emit (gen_bytecode (type_program (Parse.parse filebuf))))
-  with e ->
-    Printexc.print_backtrace stdout;
-    Error (Printexc.to_string e)
+  Lexing.set_filename filebuf f;
+  try Ok (emit (gen_bytecode (type_program (Parse.parse filebuf)))) with
+  | Typing.Type_error (Some loc, msg) ->
+      Error
+        (sprintf "%s:%d:%d: %s" f loc.Lexing.pos_lnum
+           (loc.Lexing.pos_cnum - loc.Lexing.pos_bol + 1)
+           msg)
+  | Typing.Type_error (None, msg) -> Error (sprintf "%s: %s" f msg)
+  | Failure msg -> Error (sprintf "%s: internal compiler error: %s" f msg)
 
 let write_file s out =
   let oc = open_out_bin out in
@@ -62,5 +66,7 @@ let () =
           else !output )
     | Error e ->
         eprintf "%s\n" e;
-        exit (-1) )
-  else eprintf "Unable to open non aver file\n"
+        exit 1 )
+  else (
+    eprintf "%s: expected a .av file\n" !filename;
+    exit 1 )

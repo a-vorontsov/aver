@@ -31,6 +31,16 @@ class Array(PrimitiveObject):
         self.check_index(index)
         self.list[index] = value
 
+    def copy(self):
+        """Copy this array and, recursively, any arrays nested in it."""
+        result = Array(self.size)
+        for i in range(self.size):
+            item = self.list[i]
+            if isinstance(item, Array):
+                item = item.copy()
+            result.list[i] = item
+        return result
+
     def set_list(self, new_list):
         assert len(new_list) == self.size
         self.list = new_list

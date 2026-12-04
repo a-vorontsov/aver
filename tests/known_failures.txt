@@ -2,47 +2,9 @@
 # Format: <path relative to repo root> xfail|skip: <reason>
 #
 # An xfail test that starts passing fails the run as XPASS: delete its line.
-# Entries are grouped by the bug that blocks them; a test is only listed once,
-# under the first bug that would still break it if the earlier ones were fixed.
+# Group entries by the bug that blocks them.
 
-# --- Bytecode text format: compiler writes floats with %f.
-tests/regressions/float_precision.av xfail: floats rounded to 6 decimals
-
-# --- Codegen: array element assignment emits instructions in reverse order.
-tests/regressions/array_assign.av xfail: array element assignment broken
-examples/arrays.av xfail: array element assignment broken
-
-# --- Codegen: calls to functions defined later fail silently (confirm_function).
-tests/regressions/forward_call.av xfail: forward function reference
-
-# --- Codegen: no default value for struct-typed declarations.
-tests/regressions/struct_default.av xfail: `let n Foo;` fails with "Unable to assign void"
-
-# --- Typing: null is T_any and cannot be compared with struct values.
-tests/regressions/struct_null_compare.av xfail: struct == null rejected
-examples/linked_list/generic.av xfail: struct == null rejected
-examples/linked_list/string.av xfail: struct == null rejected (also: void remove_at returns a Node)
-examples/linked_list/int.av xfail: struct == null rejected (10001-element list may also be too slow untranslated)
-
-# --- Typing: null is assignable to any type.
-tests/regressions/null_to_int.av xfail: int variable accepts null
-
-# --- Typing: one flat scope per function.
-tests/regressions/sibling_scopes.av xfail: sibling blocks cannot reuse a name
-
-# --- Typing: function type taken from the last statement only.
-tests/regressions/return_type_mismatch.av xfail: early return of wrong type accepted
-tests/regressions/missing_return.av xfail: missing return on some path accepted
-
-# --- Typing: generic struct fields are not instantiated.
-tests/regressions/generic_field.av xfail: Box~int~.v typed as Generic
-
-# --- Typing: no duplicate-definition or entry-point checks.
-tests/regressions/duplicate_function.av xfail: duplicate function accepted
-tests/regressions/missing_main.av xfail: program without main accepted
-
-# --- Lexer: integer literals include a leading '-'.
-tests/regressions/binary_minus.av xfail: `a-1` is a syntax error
-
-# --- Too slow to run on the untranslated VM.
+# --- Too slow to run on the untranslated VM (both pass on the JIT binary:
+#     AVER_VM_BIN=bin/aver python3 tests/run_tests.py <path>).
 examples/while.av skip: ~1e9 loop iterations
+examples/linked_list/int.av skip: 10001-element list with quadratic inserts (~5 min)

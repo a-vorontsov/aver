@@ -12,9 +12,15 @@ A unix system is recommended for compiling and running this project as pypy and 
 
 ### Compiler
 
-OCaml and Dune
+OCaml 5.5 or later, Dune 3 and Menhir.
 
-Follow the instructions at [https://ocaml.org/learn/tutorials/up_and_running.html] to set up and install OCaml, opam and Dune which are required to build the compiler for Aver.
+Follow the instructions at [https://ocaml.org/docs/installing-ocaml] to install opam, then create a switch with the required tools:
+
+```sh
+opam switch create aver-5.5 ocaml-base-compiler.5.5.2
+eval $(opam env --switch=aver-5.5)
+opam install dune menhir
+```
 
 ### VM
 

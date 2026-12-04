@@ -7,7 +7,8 @@ maintainer: "aleksandr@vorontsov.co.uk"
 homepage: "https://github.com/a-vorontsov/aver"
 bug-reports: "https://github.com/a-vorontsov/aver/issues"
 depends: [
-  "dune" {>= "2.7"}
+  "ocaml" {>= "5.5"}
+  "dune" {>= "3.0"}
   "menhir" {>= "20200624"}
   "menhirLib" {>= "20200624"}
   "menhirSdk" {>= "20200624"}

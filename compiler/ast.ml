@@ -35,6 +35,7 @@ and expr =
   | ArrayAccess of loc * array_access
   | ArrayDec of loc * array_dec
   | Binop of loc * bop * expr * expr
+  | Neg of loc * expr
   | AssignCall of loc * string * Types.type_expr option * expr list
   | StructInit of loc * string * Types.type_expr option * (string * expr) list
 
