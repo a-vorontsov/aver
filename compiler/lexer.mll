@@ -56,6 +56,7 @@ rule read_token =
   | "println" { PRINTLN }
   | "input" { INPUT }
   | "while" { WHILE }
+  | "for" { FOR }
   | "if" { IF }
   | "else" { ELSE }
   | "pass" { PASS }

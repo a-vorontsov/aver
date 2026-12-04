@@ -1,0 +1,2 @@
+// expect-error: Condition is not boolean
+func main() void { for (let i = 0; i; i = i + 1) { pass; } }

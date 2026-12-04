@@ -56,6 +56,7 @@ and stmt =
   | Println of loc * expr
   | If of loc * expr * block * block option
   | While of loc * expr * block
+  | For of loc * stmt option * expr option * stmt option * block
   | Call of loc * string * Types.type_expr option * expr list
   | Return of loc * expr
   | Pass of loc

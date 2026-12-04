@@ -302,6 +302,15 @@ let rec type_stmt ctx env stmt =
   | While (loc, cond, body) ->
       let typed_cond = type_condition ~loc ctx env cond in
       TWhile (loc, typed_cond, T_void, type_block ctx env body)
+  | For (loc, init, cond, update, body) ->
+      (* The loop has its own scope (for the init variable); the body is a
+         further nested scope. *)
+      let env = Hashtbl.copy env in
+      let typed_init = Option.map (type_stmt ctx env) init in
+      let typed_cond = Option.map (type_condition ~loc ctx env) cond in
+      let typed_body = type_block ctx env body in
+      let typed_update = Option.map (type_stmt ctx env) update in
+      TFor (loc, typed_init, typed_cond, typed_update, typed_body)
   | Call (loc, name, type_param, args) ->
       let call, _ = type_call ~loc ctx env name type_param args in
       TCall (loc, call)
@@ -335,6 +344,9 @@ let rec block_returns block = List.exists stmt_returns block
 and stmt_returns = function
   | Ast.Return _ -> true
   | If (_, _, then_block, Some else_block) -> block_returns then_block && block_returns else_block
+  (* There is no break, so a loop without an exit condition can only be left
+     by returning. *)
+  | For (_, _, None, _, _) | While (_, Bool (_, true), _) -> true
   | _ -> false
 
 (* --- Definitions -------------------------------------------------------- *)

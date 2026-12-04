@@ -64,6 +64,7 @@ and t_stmt =
   | TPrintln of loc * t_expr
   | TIf of loc * t_expr * Types.type_expr * t_block * t_block option
   | TWhile of loc * t_expr * Types.type_expr * t_block
+  | TFor of loc * t_stmt option * t_expr option * t_stmt option * t_block
   | TCall of loc * t_function_call
   | TReturn of loc * t_expr * Types.type_expr
   | TPass of loc

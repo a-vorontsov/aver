@@ -1,0 +1,6 @@
+// expect-error: Unable to find variable i
+// The loop variable is not visible after the loop.
+func main() void {
+    for (let i = 0; i < 3; i = i + 1) { pass; }
+    println i;
+}

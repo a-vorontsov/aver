@@ -20,7 +20,7 @@
 %token PRINT PRINTLN INPUT
 %token IF ELSE
 %token PASS
-%token WHILE
+%token WHILE FOR
 %token FUNC RETURN STRUCT NULL
 %token TRUE FALSE NOT
 %token EOF TILDE
@@ -112,6 +112,7 @@ statement:
     | s = single_line_statement SEMICOLON { s }
     | i = if_statement { i }
     | w = while_statement { w }
+    | f = for_statement { f }
 
 if_statement:
     | IF LPAREN e = expr RPAREN s1 = block ELSE s2 = block { If ($startpos, e, s1, Some(s2)) }
@@ -119,6 +120,20 @@ if_statement:
 
 while_statement:
     | WHILE LPAREN e = expr RPAREN s = block { While ($startpos, e, s) }
+
+/* for (init; condition; update) { ... } -- each part may be left out. */
+for_statement:
+    | FOR LPAREN init = for_init? SEMICOLON cond = expr? SEMICOLON update = for_update? RPAREN body = block
+        { For ($startpos, init, cond, update, body) }
+
+for_init:
+    | d = declaration { d }
+    | u = for_update { u }
+
+for_update:
+    | a = assignment { a }
+    | a = array_assignment { a }
+    | f = function_call { f }
 
 single_line_statement:
     | d = declaration { d }

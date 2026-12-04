@@ -183,6 +183,21 @@ let rec gen_stmt vars = function
       @ [ JUMP_TRUE (List.length body_code + 1) ]
       @ body_code
       @ [ JUMP (-(List.length cond_code + List.length body_code + 2)) ]
+  | TFor (_, init, cond, update, body) ->
+      (* init; test: [cond; JUMP_TRUE end]; body; update; JUMP test; end: *)
+      Table.enter vars;
+      let init_code = Option.fold ~none:[] ~some:(gen_stmt vars) init in
+      let body_code = gen_block vars body in
+      let update_code = Option.fold ~none:[] ~some:(gen_stmt vars) update in
+      let loop_length = List.length body_code + List.length update_code in
+      let test_code =
+        match cond with
+        | Some c -> gen_expr vars c @ [ JUMP_TRUE (loop_length + 1) ]
+        | None -> []
+      in
+      Table.leave vars;
+      init_code @ test_code @ body_code @ update_code
+      @ [ JUMP (-(List.length test_code + loop_length + 1)) ]
   | TCall (_, (name, t, args)) ->
       gen_call vars name args @ if t = T_void then [] else [ POP ]
   | TReturn (_, e, _) -> gen_expr vars e @ [ RETURN ]

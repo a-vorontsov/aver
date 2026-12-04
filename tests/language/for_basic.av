@@ -1,0 +1,11 @@
+// C-style for loops: counting, nesting, and reusing the loop variable name.
+func main() void {
+    for (let i = 0; i < 3; i = i + 1) { print i; }
+    println "";
+    for (let i = 3; i > 0; i = i - 1) { print i; }
+    println "";
+    for (let row = 0; row < 3; row = row + 1) {
+        for (let col = 0; col <= row; col = col + 1) { print "*"; }
+        println "";
+    }
+}

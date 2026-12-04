@@ -95,6 +95,13 @@ and type_generics_usage_stmt stmt maybe_in_generic_structure =
           if Result.is_ok r then
             type_generics_usage_block block maybe_in_generic_structure
           else r
+      | For (_, init, cond, update, block) ->
+          let ( let* ) = Result.bind in
+          let check f = function Some x -> f x maybe_in_generic_structure | None -> Ok () in
+          let* () = check type_generics_usage_stmt init in
+          let* () = check type_generics_usage_expr cond in
+          let* () = check type_generics_usage_stmt update in
+          type_generics_usage_block block maybe_in_generic_structure
       | Call (_, _, maybe_type_param, exprs) ->
           let r =
             type_generics_usage_maybe_type maybe_type_param
