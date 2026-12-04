@@ -130,3 +130,7 @@ aver-nojit <file>.avb
 ```sh
 aver <file>.avb
 ```
+
+#### Tuning the JIT
+
+`aver --jit PARAMS <file>.avb` sets RPython JIT parameters as comma-separated `name=value` pairs, for example `--jit threshold=500,retrace_limit=5`; `--jit off` disables the JIT and `--jit default` restores RPython's defaults. The `AVER_JIT` environment variable takes the same string and is applied before `--jit`. Aver's own default is `retrace_limit=3`, which lets the JIT avoid re-boxing values read from `int`/`float`/`bool` arrays when execution moves between compiled code paths.

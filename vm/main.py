@@ -12,10 +12,11 @@ from objects.integer import Integer
 from objects.string import String
 from objects.null import NULL
 
-from vm import VM
+from vm import VM, jitdriver
 from errors import AverRuntimeError
 
 from rpython.rlib import rstackovf
+from rpython.rlib import jit
 
 BYTECODE_HEADER = "# Begin Aver Bytecode"
 MAIN_FUNCTION = 0
@@ -197,11 +198,56 @@ def write_error(msg):
     os.write(2, msg + "\n")
 
 
+# JIT settings that differ from RPython's defaults. Retracing lets a bridge
+# jump into a copy of a loop specialised for its unboxed values, instead of
+# boxing them first (e.g. ints read from int[] arrays); without it the
+# interpreter benchmark is ~40% slower.
+DEFAULT_JIT_PARAMS = "retrace_limit=3"
+
+USAGE = """usage: %s [--jit PARAMS] <file.avb>
+
+  --jit PARAMS  JIT settings as name=value pairs separated by commas (for
+                example "threshold=500,retrace_limit=5"), "off" to disable
+                the JIT, or "default" for RPython's defaults. The AVER_JIT
+                environment variable is applied first; --jit wins.
+                Aver's default is "%s"."""
+
+
+def configure_jit(params):
+    """Apply a --jit / AVER_JIT parameter string; False if it is invalid."""
+    try:
+        jit.set_user_param(jitdriver, params)
+    except ValueError:
+        write_error("Invalid JIT parameters: %s" % params)
+        return False
+    return True
+
+
 def entry_point(argv):
-    if len(argv) < 2:
-        write_error("usage: %s <file.avb>" % argv[0])
+    jit_params = None
+    filename = None
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--jit" and i + 1 < len(argv):
+            jit_params = argv[i + 1]
+            i += 2
+        elif filename is None and not arg.startswith("-"):
+            filename = arg
+            i += 1
+        else:
+            filename = None
+            break
+    if filename is None:
+        write_error(USAGE % (argv[0], DEFAULT_JIT_PARAMS))
         return 1
-    filename = argv[1]
+
+    configure_jit(DEFAULT_JIT_PARAMS)
+    env_params = os.environ.get("AVER_JIT")
+    if env_params is not None and not configure_jit(env_params):
+        return 1
+    if jit_params is not None and not configure_jit(jit_params):
+        return 1
 
     try:
         fp = os.open(filename, os.O_RDONLY, 0777)
