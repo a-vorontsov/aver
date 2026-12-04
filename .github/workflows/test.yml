@@ -1,0 +1,46 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: make test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYPY_VERSION: "7.3.18"
+    steps:
+      - uses: actions/checkout@v4
+
+      # The compiler: OCaml 5.5 with dune and menhir.
+      - name: Set up OCaml 5.5
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.5"
+
+      - name: Install dune and menhir
+        run: opam install --yes dune menhir
+
+      # The tests run the VM untranslated, which needs a Python 2 interpreter
+      # (PyPy) and the RPython framework from the matching PyPy source.
+      - name: Set up PyPy 2.7
+        id: pypy
+        uses: actions/setup-python@v5
+        with:
+          python-version: pypy2.7-v${{ env.PYPY_VERSION }}
+
+      - name: Fetch RPython
+        run: |
+          mkdir -p "$RUNNER_TEMP/pypy"
+          curl -sSfL "https://github.com/pypy/pypy/archive/refs/tags/release-pypy2.7-v${PYPY_VERSION}.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/pypy" --strip-components=1 --wildcards '*/rpython/*'
+          echo "PYPY_SRC=$RUNNER_TEMP/pypy" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        env:
+          PYTHON: ${{ steps.pypy.outputs.python-path }}
+        run: opam exec -- make test
