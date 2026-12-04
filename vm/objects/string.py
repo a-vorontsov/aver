@@ -1,7 +1,6 @@
 from primitive_object import PrimitiveObject
-from boolean import wrap_bool
+from boolean import wrap_bool, TRUE, FALSE
 from null import Null
-from errors import AverRuntimeError
 
 
 class String(PrimitiveObject):
@@ -14,16 +13,12 @@ class String(PrimitiveObject):
     def type_name(self):
         return "string"
 
-    def get_value(self):
-        return self.value
-
     def get_string(self):
         return self.value
 
     def _rhs(self, rhs, op):
         if not isinstance(rhs, String):
-            raise AverRuntimeError("invalid operands for '%s': string and %s"
-                                   % (op, rhs.type_name()))
+            raise self.operand_error(op, rhs)
         return rhs.value
 
     def add(self, rhs):
@@ -31,10 +26,10 @@ class String(PrimitiveObject):
 
     def eq(self, rhs):
         if isinstance(rhs, Null):
-            return wrap_bool(False)
+            return FALSE
         return wrap_bool(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
         if isinstance(rhs, Null):
-            return wrap_bool(True)
+            return TRUE
         return wrap_bool(self.value != self._rhs(rhs, "!="))

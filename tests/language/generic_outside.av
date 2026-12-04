@@ -1,0 +1,2 @@
+// expect-error: Use of generic type outside a generic function or struct
+func main() void { let x T; }

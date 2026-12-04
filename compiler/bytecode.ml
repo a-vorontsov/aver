@@ -15,13 +15,12 @@ let insert_struct (TStruct (_, name, _, fields)) =
     (List.map (fun (TStructField (_, n, _)) -> n) fields)
 
 let field_index struct_name field =
-  let rec find i = function
-    | [] -> internal_error (Printf.sprintf "no field %s.%s" struct_name field)
-    | f :: rest -> if f = field then i else find (i + 1) rest
-  in
   match Hashtbl.find_opt structs_table struct_name with
-  | Some fields -> find 0 fields
   | None -> internal_error ("unknown struct " ^ struct_name)
+  | Some fields -> (
+      match List.find_index (String.equal field) fields with
+      | Some i -> i
+      | None -> internal_error (Printf.sprintf "no field %s.%s" struct_name field))
 
 let struct_name_of = function
   | T_obj (name, _) -> name
@@ -74,19 +73,19 @@ let default_value = function
   | T_obj _ | T_null | T_generic -> LOAD_CONST 0 (* null *)
   | T_void -> internal_error "variable of type void"
 
-let binop_instruction = function
-  | TAdd -> ADD
-  | TSub -> SUBTRACT
-  | TMult -> MULTIPLY
-  | TDiv -> DIVIDE
-  | TMod -> MOD
-  | TLessThan -> CMPLT
-  | TGreaterThan -> CMPGT
-  | TLessThanEq -> CMPLE
-  | TGreaterThanEq -> CMPGE
-  | TBEquals -> CMPEQ
-  | TBNequals -> CMPNEQ
-  | TBAnd | TBOr -> internal_error "&& and || are compiled as jumps"
+let binop_instruction : Ast.bop -> instruction = function
+  | Add -> ADD
+  | Sub -> SUBTRACT
+  | Mult -> MULTIPLY
+  | Div -> DIVIDE
+  | Mod -> MOD
+  | LessThan -> CMPLT
+  | GreaterThan -> CMPGT
+  | LessThanEq -> CMPLE
+  | GreaterThanEq -> CMPGE
+  | BEquals -> CMPEQ
+  | BNequals -> CMPNEQ
+  | BAnd | BOr -> internal_error "&& and || are compiled as jumps"
 
 let gen_identifier vars = function
   | TVar (v, _) -> [ LOAD_VAR (Table.get vars v) ]
@@ -108,13 +107,14 @@ let rec gen_expr vars = function
   | TArrayDec (_, _, dec) -> gen_array_dec dec
   | TAssignCall (_, (name, _, args)) -> gen_call vars name args
   | TNot (_, e) -> gen_expr vars e @ [ NOT ]
+  | TNeg (_, e) -> gen_expr vars e @ [ NEG ]
   (* Short-circuit: if the left operand decides the result, jump over the
      right operand leaving it on the stack; otherwise pop it and evaluate the
      right operand. *)
-  | TBinop (_, _, TBAnd, x, y) ->
+  | TBinop (_, _, BAnd, x, y) ->
       let rhs = gen_expr vars y in
       gen_expr vars x @ [ JUMP_IF_FALSE_OR_POP (List.length rhs) ] @ rhs
-  | TBinop (_, _, TBOr, x, y) ->
+  | TBinop (_, _, BOr, x, y) ->
       let rhs = gen_expr vars y in
       gen_expr vars x @ [ JUMP_IF_TRUE_OR_POP (List.length rhs) ] @ rhs
   | TBinop (_, _, op, x, y) -> gen_expr vars x @ gen_expr vars y @ [ binop_instruction op ]
@@ -177,7 +177,7 @@ let rec gen_stmt vars = function
       gen_expr vars e @ gen_expr vars last @ gen_array_path vars id path @ [ STORE_TO_ARRAY; POP ]
   | TPrint (_, e) -> gen_expr vars e @ [ PRINT ]
   | TPrintln (_, e) -> gen_expr vars e @ [ PRINTLN ]
-  | TIf (_, cond, _, then_block, else_block) -> (
+  | TIf (_, cond, then_block, else_block) -> (
       let then_code = gen_block vars then_block in
       match else_block with
       | None -> gen_expr vars cond @ [ JUMP_TRUE (List.length then_code) ] @ then_code
@@ -188,7 +188,7 @@ let rec gen_stmt vars = function
           @ then_code
           @ [ JUMP (List.length else_code) ]
           @ else_code)
-  | TWhile (_, cond, _, body) ->
+  | TWhile (_, cond, body) ->
       (* test: cond; JUMP_TRUE end; body; JUMP test; end: *)
       (* break goes past the final JUMP; continue goes back to the test. *)
       let body_code = gen_block vars body in
@@ -221,7 +221,7 @@ let rec gen_stmt vars = function
       @ [ JUMP (-(List.length test_code + loop_length + 1)) ]
   | TCall (_, (name, t, args)) ->
       gen_call vars name args @ if t = T_void then [] else [ POP ]
-  | TReturn (_, e, _) -> gen_expr vars e @ [ RETURN ]
+  | TReturn (_, e) -> gen_expr vars e @ [ RETURN ]
   | TPass _ -> []
   | TBreak _ -> [ BREAK ]
   | TContinue _ -> [ CONTINUE ]

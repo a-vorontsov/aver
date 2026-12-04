@@ -2,14 +2,10 @@ import os
 
 from opcodes import OpCode, bytecode_names
 from frame import Frame
-from function import Function
 
 from objects.primitive_object import PrimitiveObject
 from objects.boolean import Boolean, wrap_bool
-from objects.char import Char
-from objects.float import Float
 from objects.integer import Integer
-from objects.string import String
 from objects.array import Array, ObjectArray, new_array
 from objects.complex_object import ComplexObject, new_struct
 from objects.null import Null, NULL
@@ -39,6 +35,34 @@ jitdriver = jit.JitDriver(
 
 
 OUTPUT_BUFFER_SIZE = 8192
+
+
+def binary_op(opcode, lhs, rhs):
+    """Apply an arithmetic or comparison opcode. Inside a JIT trace opcode
+    is a constant, so only the matching branch remains."""
+    if opcode == OpCode.ADD:
+        return lhs.add(rhs)
+    elif opcode == OpCode.SUBTRACT:
+        return lhs.sub(rhs)
+    elif opcode == OpCode.MULTIPLY:
+        return lhs.mul(rhs)
+    elif opcode == OpCode.DIVIDE:
+        return lhs.div(rhs)
+    elif opcode == OpCode.MOD:
+        return lhs.mod(rhs)
+    elif opcode == OpCode.CMPEQ:
+        return lhs.eq(rhs)
+    elif opcode == OpCode.CMPNEQ:
+        return lhs.neq(rhs)
+    elif opcode == OpCode.CMPLT:
+        return lhs.lt(rhs)
+    elif opcode == OpCode.CMPLE:
+        return lhs.le(rhs)
+    elif opcode == OpCode.CMPGT:
+        return lhs.gt(rhs)
+    else:
+        assert opcode == OpCode.CMPGE
+        return lhs.ge(rhs)
 
 
 class VM(object):
@@ -80,72 +104,13 @@ class VM(object):
                 new_value = frame.stack_pop()
                 frame.local_set(x, new_value)
 
-            elif opcode == OpCode.ADD:
+            elif (OpCode.ADD <= opcode and opcode <= OpCode.MOD) or \
+                    (OpCode.CMPNEQ <= opcode and opcode <= OpCode.CMPGE):
                 rhs = frame.stack_pop()
                 lhs = frame.stack_pop()
-
-                result = lhs.add(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.SUBTRACT:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.sub(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.DIVIDE:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.div(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.MULTIPLY:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.mul(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.MOD:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.mod(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.CMPNEQ:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.neq(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.CMPEQ:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.eq(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.CMPGE:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.ge(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.CMPGT:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.gt(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.CMPLE:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.le(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.CMPLT:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.lt(rhs)
-                frame.stack_push(result)
+                frame.stack_push(binary_op(opcode, lhs, rhs))
+            elif opcode == OpCode.NEG:
+                frame.stack_push(frame.stack_pop().neg())
             elif opcode == OpCode.NOT:
                 value = self.expect_bool(frame.stack_pop(), "!")
                 frame.stack_push(wrap_bool(not value))
@@ -191,7 +156,8 @@ class VM(object):
             elif opcode == OpCode.PRINT:
                 self.write(frame.stack_pop().get_string())
             elif opcode == OpCode.PRINTLN:
-                self.write(frame.stack_pop().get_string() + "\n")
+                self.write(frame.stack_pop().get_string())
+                self.write("\n")
             elif opcode == OpCode.INPUT:
                 frame.stack_push(Integer(self.read_int()))
             elif opcode == OpCode.MAKE_ARRAY:
@@ -209,10 +175,10 @@ class VM(object):
                 n_elems = func.arg1_at(pc)
                 fill = frame.stack_pop()
                 if isinstance(fill, Array):
-                    # Each row of T[m][n] gets its own copy, so rows don't
-                    # alias each other.
+                    # Every row of T[m][n] must be a separate array: the
+                    # first row is fill itself, the others are copies.
                     value = ObjectArray(n_elems, fill)
-                    for i in range(n_elems):
+                    for i in range(1, n_elems):
                         value.set_value_at(i, fill.copy())
                 else:
                     value = new_array(n_elems, fill)
@@ -256,8 +222,6 @@ class VM(object):
                 return None
             elif opcode == OpCode.RETURN:
                 return frame.stack_pop()
-            elif opcode == OpCode.PASS:
-                pass
             elif opcode == OpCode.POP:
                 frame.stack_pop()
 

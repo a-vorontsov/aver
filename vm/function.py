@@ -1,5 +1,3 @@
-from opcodes import bytecode_names
-
 # Every instruction occupies INSTRUCTION_WIDTH slots of Function.code: the
 # opcode followed by up to two operands (unused ones are 0). Jump offsets and
 # pc values count instructions, not slots.
@@ -28,11 +26,3 @@ class Function(object):
 
     def arg2_at(self, pc):
         return self.code[pc * INSTRUCTION_WIDTH + 2]
-
-    def print_func(self):
-        print self.name
-        for pc in range(len(self.code) // INSTRUCTION_WIDTH):
-            print "%d: %s %d %d" % (pc, bytecode_names[self.opcode_at(pc)],
-                                    self.arg1_at(pc), self.arg2_at(pc))
-        print self.num_locals
-        print "-------"

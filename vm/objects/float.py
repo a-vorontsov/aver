@@ -1,7 +1,7 @@
 from rpython.rlib.rfloat import formatd, DTSF_ADD_DOT_0
 
 from primitive_object import PrimitiveObject
-from boolean import wrap_bool
+from boolean import wrap_bool, TRUE, FALSE
 from null import Null
 from errors import AverRuntimeError
 
@@ -16,9 +16,6 @@ class Float(PrimitiveObject):
     def type_name(self):
         return "float"
 
-    def get_value(self):
-        return self.value
-
     def get_string(self):
         # Shortest repr that round-trips (as Python's repr). str() would
         # differ between the untranslated VM and the translated binary.
@@ -26,9 +23,11 @@ class Float(PrimitiveObject):
 
     def _rhs(self, rhs, op):
         if not isinstance(rhs, Float):
-            raise AverRuntimeError("invalid operands for '%s': float and %s"
-                                   % (op, rhs.type_name()))
+            raise self.operand_error(op, rhs)
         return rhs.value
+
+    def neg(self):
+        return Float(-self.value)
 
     def add(self, rhs):
         return Float(self.value + self._rhs(rhs, "+"))
@@ -47,12 +46,12 @@ class Float(PrimitiveObject):
 
     def eq(self, rhs):
         if isinstance(rhs, Null):
-            return wrap_bool(False)
+            return FALSE
         return wrap_bool(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
         if isinstance(rhs, Null):
-            return wrap_bool(True)
+            return TRUE
         return wrap_bool(self.value != self._rhs(rhs, "!="))
 
     def lt(self, rhs):

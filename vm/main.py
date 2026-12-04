@@ -297,6 +297,11 @@ def jitpolicy(driver):
 
 
 if __name__ == '__main__':
+    # Running untranslated: the interpreter recurses once per Aver call, which
+    # overflows the host's default recursion limit long before the translated
+    # binary would. Much above 10000, PyPy runs out of C stack (segfault)
+    # before raising RecursionError.
+    sys.setrecursionlimit(10000)
     from rpython.translator.driver import TranslationDriver
     entry = target(TranslationDriver(), sys.argv)
     sys.exit(entry(sys.argv))

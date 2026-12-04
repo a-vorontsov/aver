@@ -1,0 +1,3 @@
+// expect-error: Use of generic type outside a generic function or struct
+func id~T~(x T) T { return x; }
+func main() void { println id~T~(1); }

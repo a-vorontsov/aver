@@ -36,11 +36,11 @@ type instruction =
   | MAKE_FUNCTION of int * int
   | HALT
   | RETURN
-  | PASS
   | POP
   | NOT
   | JUMP_IF_FALSE_OR_POP of int
   | JUMP_IF_TRUE_OR_POP of int
+  | NEG
   (* Placeholders for break/continue, replaced by JUMPs when the enclosing
      loop is generated; never emitted. *)
   | BREAK
@@ -65,7 +65,7 @@ let escape s =
   Buffer.contents b
 
 (* Opcode numbers match vm/opcodes.py; 22 and 23 (the old eager CMPAND and
-   CMPOR) are retired. *)
+   CMPOR) and 37 (PASS) are retired. *)
 let as_string = function
   | LOAD_CONST i -> sprintf "0\t%d" i
   | LOAD_CONST_I i -> sprintf "1\t%d" i
@@ -102,9 +102,9 @@ let as_string = function
   | MAKE_FUNCTION (i, i') -> sprintf "34\t%d\t%d" i i'
   | HALT -> "35"
   | RETURN -> "36"
-  | PASS -> "37"
   | POP -> "38"
   | NOT -> "39"
   | JUMP_IF_FALSE_OR_POP i -> sprintf "40\t%d" i
   | JUMP_IF_TRUE_OR_POP i -> sprintf "41\t%d" i
+  | NEG -> "42"
   | BREAK | CONTINUE -> failwith "code generation: unresolved break/continue"

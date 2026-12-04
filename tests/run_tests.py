@@ -41,16 +41,6 @@ DEFAULT_ROOTS = [ROOT / "tests", ROOT / "examples"]
 KNOWN_FAILURES = ROOT / "tests" / "known_failures.txt"
 MAX_OUTPUT = 4 * 1024 * 1024  # bytes per stream
 
-# Runs vm/main.py as __main__ with a raised recursion limit: the interpreter
-# recurses once per Aver call, which overflows CPython/PyPy's default limit
-# long before the translated binary would. Much higher than 10000 and PyPy
-# runs out of C stack (segfault) before raising RecursionError.
-VM_BOOTSTRAP = (
-    "import sys, runpy; sys.setrecursionlimit(10000); "
-    "sys.argv = sys.argv[1:]; sys.path.insert(0, %r); "
-    "runpy.run_path(sys.argv[0], run_name='__main__')"
-)
-
 DIRECTIVE = re.compile(r"//\s*(expect-error|expect-exit|expect-stderr):\s*(.*?)\s*$", re.M)
 
 
@@ -192,11 +182,10 @@ def run(cmd, cfg, input="", env=None):
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
+        return None
+    finally:
         for reader in readers:
             reader.join()
-        return None
-    for reader in readers:
-        reader.join()
     return Completed(
         proc.returncode, captured["stdout"], captured["stderr"], truncated.is_set()
     )
@@ -242,7 +231,7 @@ def check(path, cfg, update):
         else:
             vm = Path(os.environ.get("AVER_VM_DIR") or ROOT / "vm").resolve()
             command = [
-                cfg.python, "-c", VM_BOOTSTRAP % str(vm), str(vm / "main.py"), bytecode
+                cfg.python, str(vm / "main.py"), bytecode
             ]
         executed = run(
             command,

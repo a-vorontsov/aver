@@ -1,0 +1,8 @@
+// Unary minus negates; it is not `0 - x` (which would give 0.0 for 0.0).
+func main() void {
+    let z = 0.0;
+    println -z;
+    let i = 5;
+    println -i;
+    println -(-i);
+}

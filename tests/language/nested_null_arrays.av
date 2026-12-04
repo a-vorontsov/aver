@@ -1,0 +1,9 @@
+// null and empty arrays fit struct and array types at any depth of an
+// array literal.
+struct Node { v : int; }
+func main() void {
+    let n = Node{ v = 1; };
+    let grid = [[n], [null], []];
+    println grid;
+    println [null, n] == null;
+}

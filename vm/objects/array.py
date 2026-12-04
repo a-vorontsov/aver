@@ -57,73 +57,40 @@ class Array(PrimitiveObject):
         return wrap_bool(self is not rhs)
 
 
-class IntArray(Array):
-    _immutable_fields_ = ["items"]
+def _make_unboxed_array(name, box, value_class, kind, zero):
+    """An Array subclass storing raw values: `box` turns a stored value back
+    into an object, `value_class` is the only class it accepts, and `zero`
+    is that type's default value."""
 
-    def __init__(self, size, fill):
-        self.size = size
-        self.items = [fill] * size
-        make_sure_not_resized(self.items)
+    class UnboxedArray(Array):
+        _immutable_fields_ = ["items"]
 
-    def get(self, index):
-        return Integer(self.items[index])
+        def __init__(self, size, fill):
+            self.size = size
+            self.items = [fill] * size
+            make_sure_not_resized(self.items)
 
-    def set(self, index, value):
-        if not isinstance(value, Integer):
-            self.wrong_type("an int", value)
-        self.items[index] = value.value
+        def get(self, index):
+            return box(self.items[index])
 
-    def copy(self):
-        result = IntArray(self.size, 0)
-        for i in range(self.size):
-            result.items[i] = self.items[i]
-        return result
+        def set(self, index, value):
+            if not isinstance(value, value_class):
+                self.wrong_type(kind, value)
+            self.items[index] = value.value
 
+        def copy(self):
+            result = UnboxedArray(self.size, zero)
+            for i in range(self.size):
+                result.items[i] = self.items[i]
+            return result
 
-class FloatArray(Array):
-    _immutable_fields_ = ["items"]
-
-    def __init__(self, size, fill):
-        self.size = size
-        self.items = [fill] * size
-        make_sure_not_resized(self.items)
-
-    def get(self, index):
-        return Float(self.items[index])
-
-    def set(self, index, value):
-        if not isinstance(value, Float):
-            self.wrong_type("a float", value)
-        self.items[index] = value.value
-
-    def copy(self):
-        result = FloatArray(self.size, 0.0)
-        for i in range(self.size):
-            result.items[i] = self.items[i]
-        return result
+    UnboxedArray.__name__ = name
+    return UnboxedArray
 
 
-class BoolArray(Array):
-    _immutable_fields_ = ["items"]
-
-    def __init__(self, size, fill):
-        self.size = size
-        self.items = [fill] * size
-        make_sure_not_resized(self.items)
-
-    def get(self, index):
-        return wrap_bool(self.items[index])
-
-    def set(self, index, value):
-        if not isinstance(value, Boolean):
-            self.wrong_type("a bool", value)
-        self.items[index] = value.value
-
-    def copy(self):
-        result = BoolArray(self.size, False)
-        for i in range(self.size):
-            result.items[i] = self.items[i]
-        return result
+IntArray = _make_unboxed_array("IntArray", Integer, Integer, "an int", 0)
+FloatArray = _make_unboxed_array("FloatArray", Float, Float, "a float", 0.0)
+BoolArray = _make_unboxed_array("BoolArray", wrap_bool, Boolean, "a bool", False)
 
 
 class ObjectArray(Array):

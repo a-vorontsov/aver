@@ -1,5 +1,4 @@
 from primitive_object import PrimitiveObject
-from errors import AverRuntimeError
 import null
 
 
@@ -21,8 +20,7 @@ class Boolean(PrimitiveObject):
 
     def _rhs(self, rhs, op):
         if not isinstance(rhs, Boolean):
-            raise AverRuntimeError("invalid operands for '%s': bool and %s"
-                                   % (op, rhs.type_name()))
+            raise self.operand_error(op, rhs)
         return rhs.value
 
     def eq(self, rhs):

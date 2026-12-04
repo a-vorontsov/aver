@@ -1,9 +1,5 @@
 type loc = Lexing.position
 
-let string_of_loc loc =
-  Printf.sprintf "Line:%d Column:%d" loc.Lexing.pos_lnum
-    (loc.Lexing.pos_cnum - loc.Lexing.pos_bol + 1)
-
 type bop =
   | Add
   | Mult
