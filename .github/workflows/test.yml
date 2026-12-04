@@ -14,7 +14,7 @@ jobs:
     env:
       PYPY_VERSION: "7.3.18"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # The compiler: OCaml 5.5 with dune and menhir.
       - name: Set up OCaml 5.5
@@ -29,15 +29,16 @@ jobs:
       # (PyPy) and the RPython framework from the matching PyPy source.
       - name: Set up PyPy 2.7
         id: pypy
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: pypy2.7-v${{ env.PYPY_VERSION }}
 
+      # Only rpython/ and the py library it imports are needed from the source.
       - name: Fetch RPython
         run: |
           mkdir -p "$RUNNER_TEMP/pypy"
           curl -sSfL "https://github.com/pypy/pypy/archive/refs/tags/release-pypy2.7-v${PYPY_VERSION}.tar.gz" \
-            | tar -xz -C "$RUNNER_TEMP/pypy" --strip-components=1 --wildcards '*/rpython/*'
+            | tar -xz -C "$RUNNER_TEMP/pypy" --strip-components=1 --wildcards '*/rpython/*' '*/py/*'
           echo "PYPY_SRC=$RUNNER_TEMP/pypy" >> "$GITHUB_ENV"
 
       - name: Run tests
