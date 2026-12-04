@@ -12,7 +12,11 @@ class Null(PrimitiveObject):
         return "null"
 
     def eq(self, rhs):
-        return boolean.Boolean(isinstance(rhs, Null))
+        return boolean.wrap_bool(isinstance(rhs, Null))
 
     def neq(self, rhs):
-        return boolean.Boolean(not isinstance(rhs, Null))
+        return boolean.wrap_bool(not isinstance(rhs, Null))
+
+
+# The one null value; new structs and arrays are filled with it.
+NULL = Null()

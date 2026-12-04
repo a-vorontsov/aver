@@ -1,0 +1,31 @@
+// Each array element type: int, float and bool use unboxed storage; strings,
+// structs and nested arrays use object storage.
+struct Cell { v : int; }
+func main() void {
+    let ints = [3, 1, 2];
+    ints[1] = 10;
+    println ints;
+    let floats = float[3];
+    floats[2] = 2.5;
+    println floats;
+    let flags = bool[2];
+    flags[0] = true;
+    println flags;
+    println flags[0] == true;
+    let words = ["a", "b"];
+    words[0] = "z";
+    println words;
+    let cells = [Cell{ v = 1; }, null];
+    cells[1] = Cell{ v = 2; };
+    println cells;
+    let empty int[] = [];
+    println empty;
+    let grid = int[2][2];
+    grid[1][0] = 7;
+    let row = grid[1];
+    row[1] = 8;
+    println grid;
+    let nested = [[1.5], [2.5, 3.5]];
+    nested[0][0] = 0.5;
+    println nested;
+}

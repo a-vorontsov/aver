@@ -1,7 +1,7 @@
 from rpython.rlib.rfloat import formatd, DTSF_ADD_DOT_0
 
 from primitive_object import PrimitiveObject
-from boolean import Boolean
+from boolean import wrap_bool
 from null import Null
 from errors import AverRuntimeError
 
@@ -47,22 +47,22 @@ class Float(PrimitiveObject):
 
     def eq(self, rhs):
         if isinstance(rhs, Null):
-            return Boolean(False)
-        return Boolean(self.value == self._rhs(rhs, "=="))
+            return wrap_bool(False)
+        return wrap_bool(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
         if isinstance(rhs, Null):
-            return Boolean(True)
-        return Boolean(self.value != self._rhs(rhs, "!="))
+            return wrap_bool(True)
+        return wrap_bool(self.value != self._rhs(rhs, "!="))
 
     def lt(self, rhs):
-        return Boolean(self.value < self._rhs(rhs, "<"))
+        return wrap_bool(self.value < self._rhs(rhs, "<"))
 
     def le(self, rhs):
-        return Boolean(self.value <= self._rhs(rhs, "<="))
+        return wrap_bool(self.value <= self._rhs(rhs, "<="))
 
     def gt(self, rhs):
-        return Boolean(self.value > self._rhs(rhs, ">"))
+        return wrap_bool(self.value > self._rhs(rhs, ">"))
 
     def ge(self, rhs):
-        return Boolean(self.value >= self._rhs(rhs, ">="))
+        return wrap_bool(self.value >= self._rhs(rhs, ">="))

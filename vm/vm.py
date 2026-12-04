@@ -5,14 +5,14 @@ from frame import Frame
 from function import Function
 
 from objects.primitive_object import PrimitiveObject
-from objects.boolean import Boolean
+from objects.boolean import Boolean, wrap_bool
 from objects.char import Char
 from objects.float import Float
 from objects.integer import Integer
 from objects.string import String
-from objects.array import Array
-from objects.complex_object import ComplexObject
-from objects.null import Null
+from objects.array import Array, ObjectArray, new_array
+from objects.complex_object import ComplexObject, new_struct
+from objects.null import Null, NULL
 from errors import AverRuntimeError
 
 from rpython.rlib import jit
@@ -148,7 +148,7 @@ class VM(object):
                 frame.stack_push(result)
             elif opcode == OpCode.NOT:
                 value = self.expect_bool(frame.stack_pop(), "!")
-                frame.stack_push(Boolean(not value))
+                frame.stack_push(wrap_bool(not value))
             # && and ||: if the left operand decides the result, keep it and
             # jump over the right operand; otherwise pop it. Always forward.
             elif opcode == OpCode.JUMP_IF_FALSE_OR_POP:
@@ -195,23 +195,27 @@ class VM(object):
             elif opcode == OpCode.INPUT:
                 frame.stack_push(Integer(self.read_int()))
             elif opcode == OpCode.MAKE_ARRAY:
+                # The first element (on top) picks the storage kind; the
+                # type checker guarantees the rest have the same type.
                 n_elems = func.arg1_at(pc)
-                value = Array(n_elems)
-                for i in range(n_elems):
-                    elem = frame.stack_pop()
-                    value.set_value_at(i, elem)
+                if n_elems == 0:
+                    value = new_array(0, NULL)
+                else:
+                    value = new_array(n_elems, frame.stack_peek())
+                    for i in range(n_elems):
+                        value.set_value_at(i, frame.stack_pop())
                 frame.stack_push(value)
             elif opcode == OpCode.MAKE_EMPTY_ARRAY:
                 n_elems = func.arg1_at(pc)
-                value = Array(n_elems)
-                elem = frame.stack_pop()
-                for i in range(n_elems):
-                    # Each slot gets its own copy of a nested array (rows of
-                    # T[m][n] must not alias each other).
-                    if isinstance(elem, Array):
-                        value.set_value_at(i, elem.copy())
-                    else:
-                        value.set_value_at(i, elem)
+                fill = frame.stack_pop()
+                if isinstance(fill, Array):
+                    # Each row of T[m][n] gets its own copy, so rows don't
+                    # alias each other.
+                    value = ObjectArray(n_elems, fill)
+                    for i in range(n_elems):
+                        value.set_value_at(i, fill.copy())
+                else:
+                    value = new_array(n_elems, fill)
                 frame.stack_push(value)
             elif opcode == OpCode.LOAD_FROM_ARRAY:
                 idx = frame.stack_pop()
@@ -227,9 +231,7 @@ class VM(object):
                 var.set_value_at(idx.value, val)
                 frame.stack_push(var)
             elif opcode == OpCode.MAKE_OBJECT:
-                size = func.arg1_at(pc)
-                value = ComplexObject(size)
-                frame.stack_push(value)
+                frame.stack_push(new_struct(func.arg1_at(pc)))
             elif opcode == OpCode.GET_FIELD:
                 idx = func.arg1_at(pc)
                 var = self.expect_object(frame.stack_pop())

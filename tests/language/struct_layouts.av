@@ -1,0 +1,22 @@
+// Structs of every size: no fields, inline fields (up to 8) and list-backed
+// fields (more than 8), all defaulting to null.
+struct Empty { }
+struct Pair { a : int; b : string; }
+struct Eight { f1 : int; f2 : int; f3 : int; f4 : int; f5 : int; f6 : int; f7 : int; f8 : int; }
+struct Nine { n1 : int; n2 : int; n3 : int; n4 : int; n5 : int; n6 : int; n7 : int; n8 : int; n9 : Pair; }
+func main() void {
+    let e = Empty{};
+    println e;
+    let p = Pair{ a = 1; };
+    println p;
+    p.b = "x";
+    println p;
+    let eight = Eight{ f1 = 1; f8 = 8; };
+    eight.f4 = 4;
+    println eight;
+    let nine = Nine{ n1 = 1; n9 = p; };
+    nine.n5 = 5;
+    nine.n9.a = 42;
+    println nine;
+    println p.a;
+}

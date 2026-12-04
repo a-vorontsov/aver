@@ -142,6 +142,12 @@ let rec type_expr ctx env expr =
         List.sort_uniq compare (List.map snd typed)
         |> List.filter (fun t -> get_array_base_type t <> T_void)
       in
+      (* null elements fit alongside struct or array elements. *)
+      let element_types =
+        match List.filter (fun t -> t <> T_null) element_types with
+        | [ t ] when is_reference t -> [ t ]
+        | _ -> element_types
+      in
       let element_type =
         match element_types with
         | [] -> T_void

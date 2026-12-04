@@ -27,10 +27,20 @@ class Boolean(PrimitiveObject):
 
     def eq(self, rhs):
         if isinstance(rhs, null.Null):
-            return Boolean(False)
-        return Boolean(self.value == self._rhs(rhs, "=="))
+            return FALSE
+        return wrap_bool(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
         if isinstance(rhs, null.Null):
-            return Boolean(True)
-        return Boolean(self.value != self._rhs(rhs, "!="))
+            return TRUE
+        return wrap_bool(self.value != self._rhs(rhs, "!="))
+
+
+# Shared instances: comparisons and bool arrays return these instead of
+# allocating a new Boolean each time.
+TRUE = Boolean(True)
+FALSE = Boolean(False)
+
+
+def wrap_bool(value):
+    return TRUE if value else FALSE

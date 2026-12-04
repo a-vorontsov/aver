@@ -5,12 +5,12 @@ from opcodes import OpCode, stack_effect
 from frame import Frame
 from function import Function, INSTRUCTION_WIDTH
 
-from objects.boolean import Boolean
+from objects.boolean import wrap_bool
 from objects.char import Char
 from objects.float import Float
 from objects.integer import Integer
 from objects.string import String
-from objects.null import Null
+from objects.null import NULL
 
 from vm import VM
 from errors import AverRuntimeError
@@ -58,7 +58,7 @@ def make_literal(opcode, text):
     elif opcode == OpCode.LOAD_CONST_F:
         return Float(float(text))
     elif opcode == OpCode.LOAD_CONST_B:
-        return Boolean(text == "true")
+        return wrap_bool(text == "true")
     elif opcode == OpCode.LOAD_CONST_C:
         return Char(unescape(text)[0])
     else:
@@ -76,7 +76,7 @@ def make_function(name, params, body, returns_value):
     stack_size = 0
     max_stack_size = 0
     code = []
-    literals = [Null()]
+    literals = [NULL]
     # Constant index by opcode and text, so "1" the string and 1 the int
     # differ.
     literal_index = {}

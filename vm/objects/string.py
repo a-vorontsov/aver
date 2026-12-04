@@ -1,5 +1,5 @@
 from primitive_object import PrimitiveObject
-from boolean import Boolean
+from boolean import wrap_bool
 from null import Null
 from errors import AverRuntimeError
 
@@ -31,10 +31,10 @@ class String(PrimitiveObject):
 
     def eq(self, rhs):
         if isinstance(rhs, Null):
-            return Boolean(False)
-        return Boolean(self.value == self._rhs(rhs, "=="))
+            return wrap_bool(False)
+        return wrap_bool(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
         if isinstance(rhs, Null):
-            return Boolean(True)
-        return Boolean(self.value != self._rhs(rhs, "!="))
+            return wrap_bool(True)
+        return wrap_bool(self.value != self._rhs(rhs, "!="))

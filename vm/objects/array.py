@@ -1,18 +1,20 @@
-from primitive_object import PrimitiveObject
-from boolean import Boolean
-from null import Null
-from errors import AverRuntimeError
 from rpython.rlib.debug import make_sure_not_resized
+
+from primitive_object import PrimitiveObject
+from boolean import Boolean, wrap_bool
+from integer import Integer
+from float import Float
+from null import NULL
+from errors import AverRuntimeError
 
 
 class Array(PrimitiveObject):
-    __slots__ = ("list", "size")
-    _immutable_fields_ = ("list", "size")
-
-    def __init__(self, initial_size):
-        self.size = initial_size
-        self.list = [None] * initial_size
-        make_sure_not_resized(self.list)
+    """A fixed-size array. int, float and bool arrays store raw values
+    (IntArray, FloatArray, BoolArray); everything else stores objects
+    (ObjectArray). The type checker guarantees an array only ever receives
+    values of its element type, so the kind is chosen once, at creation,
+    from the elements or fill value (see new_array)."""
+    _immutable_fields_ = ["size"]
 
     def type_name(self):
         return "array"
@@ -24,41 +26,139 @@ class Array(PrimitiveObject):
 
     def get_value_at(self, index):
         self.check_index(index)
-        return self.list[index]
+        return self.get(index)
 
     def set_value_at(self, index, value):
-        assert isinstance(value, PrimitiveObject)
         self.check_index(index)
-        self.list[index] = value
+        self.set(index, value)
+
+    # Unchecked element access; index is known to be in range.
+    def get(self, index):
+        raise NotImplementedError
+
+    def set(self, index, value):
+        raise NotImplementedError
 
     def copy(self):
         """Copy this array and, recursively, any arrays nested in it."""
-        result = Array(self.size)
-        for i in range(self.size):
-            item = self.list[i]
-            if isinstance(item, Array):
-                item = item.copy()
-            result.list[i] = item
-        return result
+        raise NotImplementedError
 
-    def set_list(self, new_list):
-        assert len(new_list) == self.size
-        self.list = new_list
+    def wrong_type(self, kind, value):
+        raise AverRuntimeError("cannot store %s in %s array" % (value.type_name(), kind))
 
     def get_string(self):
-        return "[" + ",".join([item.get_string() for item in self.list]) + "]"
-
-    def add(self, rhs):
-        if not isinstance(rhs, Array):
-            raise AverRuntimeError("invalid operands for '+': array and %s"
-                                   % rhs.type_name())
-        tmp = Array(self.size + rhs.size)
-        tmp.set_list(self.list + rhs.list)
-        return tmp
+        return "[" + ",".join([self.get(i).get_string() for i in range(self.size)]) + "]"
 
     # Arrays are mutable references: == compares identity, like structs.
     def eq(self, rhs):
-        return Boolean(self is rhs)
+        return wrap_bool(self is rhs)
 
     def neq(self, rhs):
-        return Boolean(self is not rhs)
+        return wrap_bool(self is not rhs)
+
+
+class IntArray(Array):
+    _immutable_fields_ = ["items"]
+
+    def __init__(self, size, fill):
+        self.size = size
+        self.items = [fill] * size
+        make_sure_not_resized(self.items)
+
+    def get(self, index):
+        return Integer(self.items[index])
+
+    def set(self, index, value):
+        if not isinstance(value, Integer):
+            self.wrong_type("an int", value)
+        self.items[index] = value.value
+
+    def copy(self):
+        result = IntArray(self.size, 0)
+        for i in range(self.size):
+            result.items[i] = self.items[i]
+        return result
+
+
+class FloatArray(Array):
+    _immutable_fields_ = ["items"]
+
+    def __init__(self, size, fill):
+        self.size = size
+        self.items = [fill] * size
+        make_sure_not_resized(self.items)
+
+    def get(self, index):
+        return Float(self.items[index])
+
+    def set(self, index, value):
+        if not isinstance(value, Float):
+            self.wrong_type("a float", value)
+        self.items[index] = value.value
+
+    def copy(self):
+        result = FloatArray(self.size, 0.0)
+        for i in range(self.size):
+            result.items[i] = self.items[i]
+        return result
+
+
+class BoolArray(Array):
+    _immutable_fields_ = ["items"]
+
+    def __init__(self, size, fill):
+        self.size = size
+        self.items = [fill] * size
+        make_sure_not_resized(self.items)
+
+    def get(self, index):
+        return wrap_bool(self.items[index])
+
+    def set(self, index, value):
+        if not isinstance(value, Boolean):
+            self.wrong_type("a bool", value)
+        self.items[index] = value.value
+
+    def copy(self):
+        result = BoolArray(self.size, False)
+        for i in range(self.size):
+            result.items[i] = self.items[i]
+        return result
+
+
+class ObjectArray(Array):
+    """Strings, chars, structs, nested arrays, nulls and generic elements."""
+    _immutable_fields_ = ["items"]
+
+    def __init__(self, size, fill):
+        self.size = size
+        self.items = [fill] * size
+        make_sure_not_resized(self.items)
+
+    def get(self, index):
+        return self.items[index]
+
+    def set(self, index, value):
+        assert isinstance(value, PrimitiveObject)
+        self.items[index] = value
+
+    def copy(self):
+        result = ObjectArray(self.size, NULL)
+        for i in range(self.size):
+            item = self.items[i]
+            if isinstance(item, Array):
+                item = item.copy()
+            result.items[i] = item
+        return result
+
+
+def new_array(size, fill):
+    """An array of `size` elements, all `fill`, with storage chosen by the
+    fill value's type. Nested arrays are not copied (see copy())."""
+    if isinstance(fill, Integer):
+        return IntArray(size, fill.value)
+    if isinstance(fill, Float):
+        return FloatArray(size, fill.value)
+    if isinstance(fill, Boolean):
+        return BoolArray(size, fill.value)
+    return ObjectArray(size, fill)
