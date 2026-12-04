@@ -3,7 +3,7 @@ import os
 
 from opcodes import OpCode, stack_effect
 from frame import Frame
-from function import Function
+from function import Function, INSTRUCTION_WIDTH
 
 from objects.boolean import Boolean
 from objects.char import Char
@@ -75,10 +75,11 @@ def make_function(name, params, body, returns_value):
     num_locals = params
     stack_size = 0
     max_stack_size = 0
-    bytecodes = []
+    code = []
     literals = [Null()]
-    # Keyed by opcode and text, so "1" the string and 1 the int differ.
-    literal_keys = [""]
+    # Constant index by opcode and text, so "1" the string and 1 the int
+    # differ.
+    literal_index = {}
 
     for ops in body:
         opcode = int(ops[0])
@@ -86,16 +87,19 @@ def make_function(name, params, body, returns_value):
         if OpCode.LOAD_CONST_I <= opcode and opcode <= OpCode.LOAD_CONST_S:
             text = ops[1] if len(ops) > 1 else ""
             key = "%d:%s" % (opcode, text)
-            if key in literal_keys:
-                index = literal_keys.index(key)
-            else:
+            index = literal_index.get(key, -1)
+            if index < 0:
                 literals.append(make_literal(opcode, text))
-                literal_keys.append(key)
                 index = len(literals) - 1
-            bytecodes.append([OpCode.LOAD_CONST, index])
+                literal_index[key] = index
+            instruction = [OpCode.LOAD_CONST, index]
         else:
-            bytecodes.append([int(op) for op in ops])
-        instruction = bytecodes[-1]
+            instruction = [int(op) for op in ops]
+        if len(instruction) > INSTRUCTION_WIDTH:
+            raise ValueError
+        code.extend(instruction)
+        for i in range(INSTRUCTION_WIDTH - len(instruction)):
+            code.append(0)
 
         if opcode == OpCode.STORE_VAR or opcode == OpCode.LOAD_VAR:
             num_locals = max(num_locals, instruction[1] + 1)
@@ -109,7 +113,15 @@ def make_function(name, params, body, returns_value):
             stack_size += stack_effect(opcode)
         max_stack_size = max(max_stack_size, stack_size)
 
-    return Function(name, bytecodes, num_locals, literals, max_stack_size)
+    # The JIT treats both lists as immutable, and RPython requires such lists
+    # never to be resized, so copy them out of the lists built by appending.
+    fixed_code = [0] * len(code)
+    for i in range(len(code)):
+        fixed_code[i] = code[i]
+    fixed_literals = [literals[0]] * len(literals)
+    for i in range(len(literals)):
+        fixed_literals[i] = literals[i]
+    return Function(name, fixed_code, num_locals, fixed_literals, max_stack_size)
 
 
 def parse(program):
@@ -208,12 +220,10 @@ def entry_point(argv):
         return 2
 
     main_func = functions[MAIN_FUNCTION]
-    init_frame = Frame(None, main_func, main_func.num_locals, main_func.literals,
-                       main_func.stack_size)
     vm = VM(functions)
     try:
         try:
-            vm.run(init_frame)
+            vm.run(main_func, Frame(main_func.num_locals, main_func.stack_size))
         finally:
             vm.flush()
     except AverRuntimeError as e:

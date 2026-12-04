@@ -19,9 +19,9 @@ from rpython.rlib import jit
 
 
 def get_printable_location(pc, func, self):
-    ops = func.bytecode[pc]
-    op = bytecode_names[ops[0]]
-    return "pc: %s | bytecode name: %s | bytecode: %s" % (str(pc), op, ops)
+    return "func %d, pc %d: %s %d %d" % (
+        func.name, pc, bytecode_names[func.opcode_at(pc)],
+        func.arg1_at(pc), func.arg2_at(pc))
 
 
 # Print the frame state before every instruction. A module-level constant so
@@ -33,7 +33,8 @@ jitdriver = jit.JitDriver(
     greens=["pc", "func", "self"],
     reds=["frame"],
     virtualizables=["frame"],
-    get_printable_location=get_printable_location
+    get_printable_location=get_printable_location,
+    is_recursive=True,
 )
 
 
@@ -41,6 +42,8 @@ OUTPUT_BUFFER_SIZE = 8192
 
 
 class VM(object):
+    _immutable_fields_ = ["functions[*]"]
+
     def __init__(self, functions):
         self.functions = functions
         self.output = []
@@ -48,37 +51,32 @@ class VM(object):
         self.input = ""
         self.input_eof = False
 
-    def run(self, frame):
-        pc = frame.pc
-        func = frame.func
+    def run(self, func, frame):
+        """Run func in frame; return its result, or None for a void function."""
+        pc = 0
         while True:
             jitdriver.jit_merge_point(pc=pc, func=func, self=self, frame=frame)
 
-            ops = func.bytecode[pc]
-            opcode = ops[0]
+            opcode = func.opcode_at(pc)
 
             if DEBUG_TRACE:
                 print "stack"
                 frame.stack_print()
                 print "locals"
                 frame.local_print()
-                print "literals"
-                frame.literal_print()
                 print get_printable_location(pc, func, self)
                 print "---"
 
             if opcode == OpCode.LOAD_CONST:
-                literal = frame.literal_get(ops[1])
-                assert literal is not None
-                frame.stack_push(literal)
+                frame.stack_push(func.literals[func.arg1_at(pc)])
             elif opcode == OpCode.LOAD_VAR:
-                x = ops[1]
+                x = func.arg1_at(pc)
                 value = frame.local_get(x)
                 if value is None:
                     raise AverRuntimeError("variable read before it was set")
                 frame.stack_push(value)
             elif opcode == OpCode.STORE_VAR:
-                x = ops[1]
+                x = func.arg1_at(pc)
                 new_value = frame.stack_pop()
                 frame.local_set(x, new_value)
 
@@ -155,19 +153,19 @@ class VM(object):
             # jump over the right operand; otherwise pop it. Always forward.
             elif opcode == OpCode.JUMP_IF_FALSE_OR_POP:
                 if not self.expect_bool(frame.stack_peek(), "&&"):
-                    pc = pc + ops[1] + 1
+                    pc = pc + func.arg1_at(pc) + 1
                     continue
                 frame.stack_pop()
             elif opcode == OpCode.JUMP_IF_TRUE_OR_POP:
                 if self.expect_bool(frame.stack_peek(), "||"):
-                    pc = pc + ops[1] + 1
+                    pc = pc + func.arg1_at(pc) + 1
                     continue
                 frame.stack_pop()
             # Jump offsets are relative to the next instruction. A backward
             # jump closes a loop: tell the JIT at the loop header (the jump
             # target) and go straight back to jit_merge_point.
             elif opcode == OpCode.JUMP:
-                target = pc + ops[1] + 1
+                target = pc + func.arg1_at(pc) + 1
                 if target <= pc:
                     pc = target
                     jitdriver.can_enter_jit(
@@ -182,7 +180,7 @@ class VM(object):
                         "condition is %s, not bool" % condition_result.type_name())
 
                 if not condition_result.get_value():
-                    target = pc + ops[1] + 1
+                    target = pc + func.arg1_at(pc) + 1
                     if target <= pc:
                         pc = target
                         jitdriver.can_enter_jit(
@@ -197,14 +195,14 @@ class VM(object):
             elif opcode == OpCode.INPUT:
                 frame.stack_push(Integer(self.read_int()))
             elif opcode == OpCode.MAKE_ARRAY:
-                n_elems = ops[1]
+                n_elems = func.arg1_at(pc)
                 value = Array(n_elems)
                 for i in range(n_elems):
                     elem = frame.stack_pop()
                     value.set_value_at(i, elem)
                 frame.stack_push(value)
             elif opcode == OpCode.MAKE_EMPTY_ARRAY:
-                n_elems = ops[1]
+                n_elems = func.arg1_at(pc)
                 value = Array(n_elems)
                 elem = frame.stack_pop()
                 for i in range(n_elems):
@@ -229,46 +227,39 @@ class VM(object):
                 var.set_value_at(idx.value, val)
                 frame.stack_push(var)
             elif opcode == OpCode.MAKE_OBJECT:
-                size = ops[1]
+                size = func.arg1_at(pc)
                 value = ComplexObject(size)
                 frame.stack_push(value)
             elif opcode == OpCode.GET_FIELD:
-                idx = ops[1]
+                idx = func.arg1_at(pc)
                 var = self.expect_object(frame.stack_pop())
                 tmp = var.get_value_at(idx)
                 frame.stack_push(tmp)
             elif opcode == OpCode.SET_FIELD:
-                idx = ops[1]
+                idx = func.arg1_at(pc)
                 val = frame.stack_pop()
                 assert isinstance(val, PrimitiveObject)
                 var = self.expect_object(frame.stack_pop())
                 var.set_value_at(idx, val)
                 frame.stack_push(var)
             elif opcode == OpCode.CALL:
-                name = ops[1]
-                params = ops[2]
-                new_func = self.functions[name]
-                new_frame = Frame(
-                    frame, new_func, new_func.num_locals, new_func.literals, new_func.stack_size)
-                for i in range(params):
+                new_func = self.functions[func.arg1_at(pc)]
+                new_frame = Frame(new_func.num_locals, new_func.stack_size)
+                for i in range(func.arg2_at(pc)):
                     new_frame.local_set(i, frame.stack_pop())
-                self.invoke_call(new_frame)
+                result = self.run(new_func, new_frame)
+                if result is not None:
+                    frame.stack_push(result)
             elif opcode == OpCode.HALT:
-                return 0
+                return None
             elif opcode == OpCode.RETURN:
-                parent = frame.parent
-                if parent is not None:
-                    parent.stack_push(frame.stack_pop())
-                return 0
+                return frame.stack_pop()
             elif opcode == OpCode.PASS:
                 pass
             elif opcode == OpCode.POP:
                 frame.stack_pop()
 
             pc += 1
-
-    def invoke_call(self, frame):
-        self.run(frame)
 
     def expect_bool(self, value, op):
         if not isinstance(value, Boolean):
