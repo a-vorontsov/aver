@@ -2,6 +2,8 @@
 
 Aver is a strongly and statically typed language with support for generics.
 
+The [language reference](docs/language.md) describes the syntax, types and semantics, with examples and the current limitations.
+
 Developed during my final year project for King's College London under supervision from Dr Laurence Tratt.
 
 ## Build
