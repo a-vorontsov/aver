@@ -1,0 +1,4 @@
+// expect-exit: 3
+// expect-stderr: Runtime error: stack overflow
+func forever(n int) int { return forever(n + 1); }
+func main() void { println forever(0); }

@@ -1,6 +1,7 @@
 from primitive_object import PrimitiveObject
 from boolean import Boolean
 from null import Null
+from errors import AverRuntimeError
 
 
 class String(PrimitiveObject):
@@ -10,34 +11,30 @@ class String(PrimitiveObject):
     def __init__(self, value):
         self.value = value
 
+    def type_name(self):
+        return "string"
+
     def get_value(self):
         return self.value
 
     def get_string(self):
         return self.value
 
-    def pprint(self):
-        print self.get_string()
+    def _rhs(self, rhs, op):
+        if not isinstance(rhs, String):
+            raise AverRuntimeError("invalid operands for '%s': string and %s"
+                                   % (op, rhs.type_name()))
+        return rhs.value
 
     def add(self, rhs):
-        assert isinstance(rhs, String)
-        result = self.value + rhs.value
-        return String(str(result))
+        return String(self.value + self._rhs(rhs, "+"))
 
     def eq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
         if isinstance(rhs, Null):
             return Boolean(False)
-        else:
-            assert isinstance(rhs, String)
-            result = self.value == rhs.value
-            return Boolean(result)
+        return Boolean(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
         if isinstance(rhs, Null):
             return Boolean(True)
-        else:
-            assert isinstance(rhs, String)
-            result = self.value != rhs.value
-            return Boolean(result)
+        return Boolean(self.value != self._rhs(rhs, "!="))

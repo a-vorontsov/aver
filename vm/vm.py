@@ -12,6 +12,8 @@ from objects.integer import Integer
 from objects.string import String
 from objects.array import Array
 from objects.complex_object import ComplexObject
+from objects.null import Null
+from errors import AverRuntimeError
 
 from rpython.rlib import jit
 
@@ -35,14 +37,18 @@ jitdriver = jit.JitDriver(
 )
 
 
+OUTPUT_BUFFER_SIZE = 8192
+
+
 class VM(object):
     def __init__(self, functions):
-        self.call_stack_size = 0
         self.functions = functions
+        self.output = []
+        self.output_size = 0
+        self.input = ""
+        self.input_eof = False
 
     def run(self, frame):
-        self.call_stack_size += 1
-
         pc = frame.pc
         func = frame.func
         while True:
@@ -63,32 +69,13 @@ class VM(object):
 
             if opcode == OpCode.LOAD_CONST:
                 literal = frame.literal_get(ops[1])
-
-                if literal is None:
-                    print "Error in LOAD_CONST"
-                    print "---"
-                    print self.call_stack_size
-                    print "---"
-                    print func.print_func()
-                    print "---"
-                    print ops
-                    print "---"
-                    print "literals"
-                    frame.literal_print()
-                    assert False
-
+                assert literal is not None
                 frame.stack_push(literal)
             elif opcode == OpCode.LOAD_VAR:
                 x = ops[1]
                 value = frame.local_get(x)
-
                 if value is None:
-                    print "Error in LOAD_VAR"
-                    print self.call_stack_size
-                    print func.print_func()
-                    print ops
-                    assert False
-
+                    raise AverRuntimeError("variable read before it was set")
                 frame.stack_push(value)
             elif opcode == OpCode.STORE_VAR:
                 x = ops[1]
@@ -111,11 +98,7 @@ class VM(object):
                 rhs = frame.stack_pop()
                 lhs = frame.stack_pop()
 
-                try:
-                    result = lhs.div(rhs)
-                except ValueError:
-                    print get_printable_location(pc, func, self)
-                    raise ValueError
+                result = lhs.div(rhs)
                 frame.stack_push(result)
             elif opcode == OpCode.MULTIPLY:
                 rhs = frame.stack_pop()
@@ -191,7 +174,9 @@ class VM(object):
                 continue
             elif opcode == OpCode.JUMP_TRUE:
                 condition_result = frame.stack_pop()
-                assert isinstance(condition_result, Boolean)
+                if not isinstance(condition_result, Boolean):
+                    raise AverRuntimeError(
+                        "condition is %s, not bool" % condition_result.type_name())
 
                 if not condition_result.get_value():
                     target = pc + ops[1] + 1
@@ -203,12 +188,11 @@ class VM(object):
                     pc = target
                     continue
             elif opcode == OpCode.PRINT:
-                os.write(1, frame.stack_pop().get_string())
+                self.write(frame.stack_pop().get_string())
             elif opcode == OpCode.PRINTLN:
-                print frame.stack_pop().get_string()
+                self.write(frame.stack_pop().get_string() + "\n")
             elif opcode == OpCode.INPUT:
-                line = self.readline()
-                frame.stack_push(Integer(int(line)))
+                frame.stack_push(Integer(self.read_int()))
             elif opcode == OpCode.MAKE_ARRAY:
                 n_elems = ops[1]
                 value = Array(n_elems)
@@ -226,13 +210,11 @@ class VM(object):
             elif opcode == OpCode.LOAD_FROM_ARRAY:
                 idx = frame.stack_pop()
                 assert isinstance(idx, Integer)
-                var = frame.stack_pop()
-                assert isinstance(var, Array)
+                var = self.expect_array(frame.stack_pop())
                 tmp = var.get_value_at(idx.value)
                 frame.stack_push(tmp)
             elif opcode == OpCode.STORE_TO_ARRAY:
-                var = frame.stack_pop()
-                assert isinstance(var, Array)
+                var = self.expect_array(frame.stack_pop())
                 idx = frame.stack_pop()
                 assert isinstance(idx, Integer)
                 val = frame.stack_pop()
@@ -244,16 +226,14 @@ class VM(object):
                 frame.stack_push(value)
             elif opcode == OpCode.GET_FIELD:
                 idx = ops[1]
-                var = frame.stack_pop()
-                assert isinstance(var, ComplexObject)
+                var = self.expect_object(frame.stack_pop())
                 tmp = var.get_value_at(idx)
                 frame.stack_push(tmp)
             elif opcode == OpCode.SET_FIELD:
                 idx = ops[1]
                 val = frame.stack_pop()
                 assert isinstance(val, PrimitiveObject)
-                var = frame.stack_pop()
-                assert isinstance(var, ComplexObject)
+                var = self.expect_object(frame.stack_pop())
                 var.set_value_at(idx, val)
                 frame.stack_push(var)
             elif opcode == OpCode.CALL:
@@ -263,20 +243,11 @@ class VM(object):
                 new_frame = Frame(
                     frame, new_func, new_func.num_locals, new_func.literals, new_func.stack_size)
                 for i in range(params):
-                    val = frame.stack_pop()
-                    if val is None:
-                        print "Error in CALL params"
-                        print self.call_stack_size
-                        print func.print_func()
-                        print ops
-                        assert False
-                    new_frame.local_set(i, val)
+                    new_frame.local_set(i, frame.stack_pop())
                 self.invoke_call(new_frame)
             elif opcode == OpCode.HALT:
-                self.call_stack_size -= 1
                 return 0
             elif opcode == OpCode.RETURN:
-                self.call_stack_size -= 1
                 parent = frame.parent
                 if parent is not None:
                     parent.stack_push(frame.stack_pop())
@@ -291,11 +262,70 @@ class VM(object):
     def invoke_call(self, frame):
         self.run(frame)
 
+    def expect_array(self, value):
+        if isinstance(value, Array):
+            return value
+        if isinstance(value, Null):
+            raise AverRuntimeError("indexing a null array")
+        raise AverRuntimeError("indexing a %s value" % value.type_name())
+
+    def expect_object(self, value):
+        if isinstance(value, ComplexObject):
+            return value
+        if isinstance(value, Null):
+            raise AverRuntimeError("accessing a field of null")
+        raise AverRuntimeError("accessing a field of a %s value"
+                               % value.type_name())
+
+    # Program output is buffered and written in order with os.write; flush()
+    # must run before the VM exits and before it reads input.
+    def write(self, s):
+        self.output.append(s)
+        self.output_size += len(s)
+        if self.output_size >= OUTPUT_BUFFER_SIZE:
+            self.flush()
+
+    def flush(self):
+        data = "".join(self.output)
+        self.output = []
+        self.output_size = 0
+        while len(data) > 0:
+            written = os.write(1, data)
+            data = data[written:]
+
     def readline(self):
-        res = ''
+        """Return the next line of stdin without its newline, or None at EOF."""
+        self.flush()
         while True:
-            buf = os.read(0, 16)
-            if not buf:
-                return res
-            res += buf
-            return res.rstrip("\r\n")
+            newline = self.input.find("\n")
+            if newline >= 0:
+                line = self.input[:newline]
+                self.input = self.input[newline + 1:]
+                return line
+            if self.input_eof:
+                if len(self.input) == 0:
+                    return None
+                line = self.input
+                self.input = ""
+                return line
+            data = os.read(0, 4096)
+            if len(data) == 0:
+                self.input_eof = True
+            else:
+                self.input += data
+
+    def read_int(self):
+        line = self.readline()
+        if line is None:
+            raise AverRuntimeError("input: unexpected end of input")
+        start, end = 0, len(line)
+        while start < end and line[start] in " \t\r":
+            start += 1
+        while end > start and line[end - 1] in " \t\r":
+            end -= 1
+        assert end >= 0
+        line = line[start:end]
+        try:
+            return int(line)
+        except ValueError:
+            raise AverRuntimeError("input: '%s' is not an integer" % line)

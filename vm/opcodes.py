@@ -1,5 +1,3 @@
-from rpython.rlib import jit
-
 
 class OpCode(object):
     LOAD_CONST = 0
@@ -43,14 +41,16 @@ class OpCode(object):
     POP = 38
 
 
+# Net change in operand stack depth for each opcode. MAKE_ARRAY and CALL also
+# pop their operand count; see stack_effect().
 _stack_effects = [
-    1,  # LOAD_CONST
-    1,  # LOAD_CONST_I
-    1,  # LOAD_CONST_F
-    1,  # LOAD_CONST_B
-    1,  # LOAD_CONST_C
-    1,  # LOAD_CONST_S
-    1,  # LOAD_VAR
+    1,   # LOAD_CONST
+    1,   # LOAD_CONST_I
+    1,   # LOAD_CONST_F
+    1,   # LOAD_CONST_B
+    1,   # LOAD_CONST_C
+    1,   # LOAD_CONST_S
+    1,   # LOAD_VAR
     -1,  # ADD
     -1,  # MULTIPLY
     -1,  # DIVIDE
@@ -59,37 +59,44 @@ _stack_effects = [
     -1,  # STORE_VAR
     -1,  # PRINT
     -1,  # PRINTLN
-    1,  # INPUT
-    -2,  # CMPNEQ
-    -2,  # CMPEQ
-    -2,  # CMPLT
-    -2,  # CMPLE
-    -2,  # CMPGT
-    -2,  # CMPGE
-    -2, # CMPAND
-    -2, # CMPOR
-    0,  # JUMP
-    -1, # JUMP_TRUE
-    1,  # MAKE_ARRAY
-    0,  # MAKE_EMPTY_ARRAY
-    -1,  # LOAD_FROM_ARRAY
-    -2,  # STORE_TO_ARRAY
-    1,  # MAKE_OBJECT
-    1,  # GET_FIELD
-    -1,  # SET_FIELD
-    1,  # CALL
-    0,  # MAKE_FUNCTION
-    0,  # HALT
+    1,   # INPUT
+    -1,  # CMPNEQ
+    -1,  # CMPEQ
+    -1,  # CMPLT
+    -1,  # CMPLE
+    -1,  # CMPGT
+    -1,  # CMPGE
+    -1,  # CMPAND
+    -1,  # CMPOR
+    0,   # JUMP
+    -1,  # JUMP_TRUE
+    1,   # MAKE_ARRAY: pops its n elements, pushes the array
+    0,   # MAKE_EMPTY_ARRAY: pops the fill value, pushes the array
+    -1,  # LOAD_FROM_ARRAY: pops array and index, pushes the element
+    -2,  # STORE_TO_ARRAY: pops array, index and value, pushes the array
+    1,   # MAKE_OBJECT
+    0,   # GET_FIELD
+    -1,  # SET_FIELD: pops object and value, pushes the object
+    0,   # CALL: pops its n arguments, pushes the result if there is one
+    0,   # MAKE_FUNCTION
+    0,   # HALT
     -1,  # RETURN
-    0,  # PASS
+    0,   # PASS
     -1,  # POP
 ]
 
 
-@jit.elidable
-def stack_effect(opcode, param_length=0):
+def stack_effect(opcode, operand_count=0, returns_value=False):
+    """Net stack effect of one instruction.
+
+    operand_count is the element count of MAKE_ARRAY or the argument count of
+    CALL; returns_value says whether a CALL's callee pushes a result.
+    """
     assert opcode >= 0 and opcode < len(_stack_effects)
-    return _stack_effects[opcode] + -param_length + 1
+    effect = _stack_effects[opcode] - operand_count
+    if returns_value:
+        effect += 1
+    return effect
 
 
 def _bytecode_names(cls):

@@ -1,0 +1,4 @@
+// expect-exit: 3
+// expect-stderr: Runtime error: accessing a field of null
+struct Foo { a : int; next : Foo; }
+func main() void { let f = Foo{ a = 1; }; println f.next.a; }

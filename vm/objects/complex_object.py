@@ -13,6 +13,9 @@ class ComplexObject(PrimitiveObject):
         self.fields = [Null()] * initial_size
         make_sure_not_resized(self.fields)
 
+    def type_name(self):
+        return "object"
+
     def get_value_at(self, index):
         assert index >= 0 and index < self.size
         return self.fields[index]
@@ -23,28 +26,12 @@ class ComplexObject(PrimitiveObject):
         self.fields[index] = value
 
     def get_string(self):
-        result = "{" + ",".join([item.get_string() if item is not None else "None"
-                                 for item in self.fields]) + "}"
+        return "{" + ",".join([item.get_string() for item in self.fields]) + "}"
 
-        return result
-
-    def pprint(self):
-        print self.get_string()
-
+    # Structs are mutable references (assignment aliases them), so == compares
+    # identity rather than contents.
     def eq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
-        if isinstance(rhs, Null):
-            return Boolean(False)
-        else:
-            assert isinstance(rhs, ComplexObject)
-            result = self.fields == rhs.fields
-            return Boolean(result)
+        return Boolean(self is rhs)
 
     def neq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
-        if isinstance(rhs, Null):
-            return Boolean(True)
-        else:
-            assert isinstance(rhs, ComplexObject)
-            result = self.fields != rhs.fields
-            return Boolean(result)
+        return Boolean(self is not rhs)

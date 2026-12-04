@@ -1,0 +1,10 @@
+// Structs are references: == is identity, not field-by-field comparison.
+struct Point { x : int; }
+func main() void {
+    let a = Point{ x = 1; };
+    let b = Point{ x = 1; };
+    let c = a;
+    println a == b;
+    println a == c;
+    println a != b;
+}

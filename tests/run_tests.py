@@ -9,8 +9,9 @@ default) is a test case:
   must fail and ``<text>`` must appear in the compiler's output.
 * Otherwise compilation must succeed, the bytecode is run on the VM
   (untranslated, under the Python 2 interpreter from ``.env``), the exit code
-  must be 0 (or the value of a ``// expect-exit: <n>`` comment) and stdout must
-  match the ``.out`` file next to the source. An optional ``.in`` file is fed
+  must be 0 (or the value of a ``// expect-exit: <n>`` comment), stdout must
+  match the ``.out`` file next to the source, and stderr must contain the text
+  of any ``// expect-stderr: <text>`` comment. An optional ``.in`` file is fed
   to stdin.
 
 Known failures and skipped cases are listed in ``tests/known_failures.txt``.
@@ -19,7 +20,8 @@ the entry gets removed once the bug is fixed.
 
 Configuration comes from ``.env`` (written by ``./configure``); the
 environment variables AVERC, PYTHON and PYPY_SRC override it, and AVER_VM_DIR
-runs a different copy of the VM sources (default: vm/).
+runs a different copy of the VM sources (default: vm/). AVER_VM_BIN runs a
+translated VM binary (e.g. bin/aver) instead of the Python sources.
 """
 
 import argparse
@@ -41,14 +43,15 @@ MAX_OUTPUT = 4 * 1024 * 1024  # bytes per stream
 
 # Runs vm/main.py as __main__ with a raised recursion limit: the interpreter
 # recurses once per Aver call, which overflows CPython/PyPy's default limit
-# long before the translated binary would.
+# long before the translated binary would. Much higher than 10000 and PyPy
+# runs out of C stack (segfault) before raising RecursionError.
 VM_BOOTSTRAP = (
-    "import sys, runpy; sys.setrecursionlimit(100000); "
+    "import sys, runpy; sys.setrecursionlimit(10000); "
     "sys.argv = sys.argv[1:]; sys.path.insert(0, %r); "
     "runpy.run_path(sys.argv[0], run_name='__main__')"
 )
 
-DIRECTIVE = re.compile(r"//\s*(expect-error|expect-exit):\s*(.*?)\s*$", re.M)
+DIRECTIVE = re.compile(r"//\s*(expect-error|expect-exit|expect-stderr):\s*(.*?)\s*$", re.M)
 
 
 @dataclass
@@ -205,6 +208,7 @@ def check(path, cfg, update):
     directives = dict(DIRECTIVE.findall(source))
     expect_error = directives.get("expect-error")
     expect_exit = int(directives.get("expect-exit", "0"))
+    expect_stderr = directives.get("expect-stderr")
 
     with tempfile.TemporaryDirectory(prefix="avertest-") as tmp:
         bytecode = os.path.join(tmp, "out.avb")
@@ -233,9 +237,15 @@ def check(path, cfg, update):
         stdin_path = path.with_suffix(".in")
         stdin = stdin_path.read_text() if stdin_path.exists() else ""
         env = dict(os.environ, PYTHONPATH=cfg.pypy_src)
-        vm = Path(os.environ.get("AVER_VM_DIR") or ROOT / "vm").resolve()
+        if os.environ.get("AVER_VM_BIN"):
+            command = [os.environ["AVER_VM_BIN"], bytecode]
+        else:
+            vm = Path(os.environ.get("AVER_VM_DIR") or ROOT / "vm").resolve()
+            command = [
+                cfg.python, "-c", VM_BOOTSTRAP % str(vm), str(vm / "main.py"), bytecode
+            ]
         executed = run(
-            [cfg.python, "-c", VM_BOOTSTRAP % str(vm), str(vm / "main.py"), bytecode],
+            command,
             cfg,
             input=stdin,
             env=env,
@@ -258,6 +268,10 @@ def check(path, cfg, update):
         problems.append("VM exited %d, expected %d" % (executed.returncode, expect_exit))
         if executed.stderr.strip():
             problems.append(executed.stderr.strip().splitlines()[-1])
+    if expect_stderr is not None and expect_stderr not in executed.stderr:
+        problems.append(
+            "expected %r on stderr, got: %s" % (expect_stderr, executed.stderr.strip())
+        )
     expected = expected_path.read_text()
     if executed.stdout != expected:
         problems.append(diff(expected, executed.stdout))

@@ -1,12 +1,15 @@
 from primitive_object import PrimitiveObject
 import boolean
 
+
 class Null(PrimitiveObject):
-    def get_string(self):
+    __slots__ = ()
+
+    def type_name(self):
         return "null"
 
-    def pprint(self):
-        print "null"
+    def get_string(self):
+        return "null"
 
     def eq(self, rhs):
         return boolean.Boolean(isinstance(rhs, Null))

@@ -5,19 +5,7 @@
 # Entries are grouped by the bug that blocks them; a test is only listed once,
 # under the first bug that would still break it if the earlier ones were fixed.
 
-# --- VM: PRINT uses os.write (unbuffered) but PRINTLN uses `print` (buffered),
-#     so output is reordered when stdout is not a terminal.
-tests/regressions/print_order.av xfail: print/println output reordered
-examples/mand.av xfail: print/println output reordered
-
-# --- VM: constant pool deduplicates by text, ignoring type (vm/main.py:55).
-tests/regressions/constant_types.av xfail: "1" and 1 share a constant slot
-
-# --- VM: bool constants decoded with bool("false") == True (vm/main.py:62).
-tests/regressions/bool_default.av xfail: default bool prints true
-
-# --- Bytecode text format: strings split on tabs, floats written with %f.
-tests/regressions/string_tab.av xfail: tab in string literal truncates it
+# --- Bytecode text format: compiler writes floats with %f.
 tests/regressions/float_precision.av xfail: floats rounded to 6 decimals
 
 # --- Codegen: array element assignment emits instructions in reverse order.

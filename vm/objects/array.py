@@ -1,6 +1,7 @@
 from primitive_object import PrimitiveObject
 from boolean import Boolean
 from null import Null
+from errors import AverRuntimeError
 from rpython.rlib.debug import make_sure_not_resized
 
 
@@ -13,13 +14,21 @@ class Array(PrimitiveObject):
         self.list = [None] * initial_size
         make_sure_not_resized(self.list)
 
+    def type_name(self):
+        return "array"
+
+    def check_index(self, index):
+        if index < 0 or index >= self.size:
+            raise AverRuntimeError("array index %d out of bounds (length %d)"
+                                   % (index, self.size))
+
     def get_value_at(self, index):
-        assert index >= 0 and index < self.size
+        self.check_index(index)
         return self.list[index]
 
     def set_value_at(self, index, value):
         assert isinstance(value, PrimitiveObject)
-        assert index >= 0 and index < self.size
+        self.check_index(index)
         self.list[index] = value
 
     def set_list(self, new_list):
@@ -27,35 +36,19 @@ class Array(PrimitiveObject):
         self.list = new_list
 
     def get_string(self):
-        result = "[" + ",".join([item.get_string()
-                                 for item in self.list]) + "]"
-
-        return result
-
-    def pprint(self):
-        print self.get_string()
+        return "[" + ",".join([item.get_string() for item in self.list]) + "]"
 
     def add(self, rhs):
-        assert isinstance(rhs, Array)
-        result = self.list + rhs.list
-        tmp = Array(len(self.list) + len(rhs.list))
-        tmp.set_list(result)
+        if not isinstance(rhs, Array):
+            raise AverRuntimeError("invalid operands for '+': array and %s"
+                                   % rhs.type_name())
+        tmp = Array(self.size + rhs.size)
+        tmp.set_list(self.list + rhs.list)
         return tmp
 
+    # Arrays are mutable references: == compares identity, like structs.
     def eq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
-        if isinstance(rhs, Null):
-            return Boolean(False)
-        else:
-            assert isinstance(rhs, Array)
-            result = self.list == rhs.list
-            return Boolean(result)
+        return Boolean(self is rhs)
 
     def neq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
-        if isinstance(rhs, Null):
-            return Boolean(True)
-        else:
-            assert isinstance(rhs, Array)
-            result = self.list != rhs.list
-            return Boolean(result)
+        return Boolean(self is not rhs)

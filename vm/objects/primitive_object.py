@@ -1,39 +1,58 @@
+from errors import AverRuntimeError
+
+
 class PrimitiveObject(object):
     __slots__ = ("value",)
     _immutable_fields_ = ("value",)
 
-    def pprint(self):
+    def type_name(self):
+        return "value"
+
+    def get_string(self):
         raise NotImplementedError()
+
+    def pprint(self):
+        print self.get_string()
+
+    def unsupported(self, op):
+        raise AverRuntimeError(
+            "unsupported operation '%s' on %s" % (op, self.type_name()))
 
     def add(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("+")
 
     def sub(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("-")
 
     def mul(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("*")
 
     def div(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("/")
 
     def mod(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("%")
 
     def eq(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("==")
 
     def neq(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("!=")
 
     def lt(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("<")
+
+    def le(self, rhs):
+        self.unsupported("<=")
 
     def gt(self, rhs):
-        raise NotImplementedError()
+        self.unsupported(">")
+
+    def ge(self, rhs):
+        self.unsupported(">=")
 
     def cmpand(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("&&")
 
     def cmpor(self, rhs):
-        raise NotImplementedError()
+        self.unsupported("||")

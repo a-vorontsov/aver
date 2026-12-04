@@ -1,6 +1,7 @@
 from primitive_object import PrimitiveObject
 from boolean import Boolean
 from null import Null
+from errors import AverRuntimeError
 
 
 class Integer(PrimitiveObject):
@@ -10,76 +11,60 @@ class Integer(PrimitiveObject):
     def __init__(self, value):
         self.value = value
 
+    def type_name(self):
+        return "int"
+
     def get_value(self):
         return self.value
 
     def get_string(self):
         return str(self.value)
 
-    def pprint(self):
-        print self.get_string()
+    def _rhs(self, rhs, op):
+        if not isinstance(rhs, Integer):
+            raise AverRuntimeError("invalid operands for '%s': int and %s"
+                                   % (op, rhs.type_name()))
+        return rhs.value
 
     def add(self, rhs):
-        assert isinstance(rhs, Integer)
-        result = self.value + rhs.value
-        return Integer(int(result))
+        return Integer(self.value + self._rhs(rhs, "+"))
 
     def sub(self, rhs):
-        assert isinstance(rhs, Integer)
-        result = self.value - rhs.value
-        return Integer(int(result))
+        return Integer(self.value - self._rhs(rhs, "-"))
 
     def mul(self, rhs):
-        assert isinstance(rhs, Integer)
-        result = self.value * rhs.value
-        return Integer(int(result))
+        return Integer(self.value * self._rhs(rhs, "*"))
 
     def div(self, rhs):
-        assert isinstance(rhs, Integer)
-        if rhs.value == 0:
-            raise ValueError
-        result = self.value // rhs.value
-        return Integer(int(result))
+        r = self._rhs(rhs, "/")
+        if r == 0:
+            raise AverRuntimeError("division by zero")
+        return Integer(self.value // r)
 
     def mod(self, rhs):
-        assert isinstance(rhs, Integer)
-        result = self.value % rhs.value
-        return Integer(int(result))
+        r = self._rhs(rhs, "%")
+        if r == 0:
+            raise AverRuntimeError("modulo by zero")
+        return Integer(self.value % r)
 
     def eq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
         if isinstance(rhs, Null):
             return Boolean(False)
-        else:
-            assert isinstance(rhs, Integer)
-            result = self.value == rhs.value
-            return Boolean(result)
+        return Boolean(self.value == self._rhs(rhs, "=="))
 
     def neq(self, rhs):
-        assert isinstance(rhs, PrimitiveObject)
         if isinstance(rhs, Null):
             return Boolean(True)
-        else:
-            assert isinstance(rhs, Integer)
-            result = self.value != rhs.value
-            return Boolean(result)
+        return Boolean(self.value != self._rhs(rhs, "!="))
 
     def lt(self, rhs):
-        assert isinstance(rhs, Integer)
-        result = self.value < rhs.value
-        return Boolean(result)
+        return Boolean(self.value < self._rhs(rhs, "<"))
 
     def le(self, rhs):
-        assert isinstance(rhs, Integer)
-        result = self.value <= rhs.value
-        return Boolean(result)
+        return Boolean(self.value <= self._rhs(rhs, "<="))
 
     def gt(self, rhs):
-        assert isinstance(rhs, Integer)
-        result = self.value > rhs.value
-        return Boolean(result)
+        return Boolean(self.value > self._rhs(rhs, ">"))
 
     def ge(self, rhs):
-        assert isinstance(rhs, Integer)
-        result = self.value >= rhs.value
-        return Boolean(result)
+        return Boolean(self.value >= self._rhs(rhs, ">="))

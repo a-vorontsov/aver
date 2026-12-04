@@ -69,9 +69,9 @@ make test
 This builds the compiler and runs `tests/run_tests.py`, which compiles every `.av` file under `tests/` and `examples/` and runs it on the untranslated VM (using the Python and RPython paths from `.env`), so no RPython translation is needed.
 
 - Expected stdout lives next to each source as `<name>.out` (and optional stdin as `<name>.in`).
-- A `// expect-error: <text>` comment makes a test expect a compile error containing `<text>`; `// expect-exit: <n>` expects a non-zero VM exit code.
+- A `// expect-error: <text>` comment makes a test expect a compile error containing `<text>`; `// expect-exit: <n>` expects a non-zero VM exit code, and `// expect-stderr: <text>` requires `<text>` on stderr.
 - `tests/known_failures.txt` lists tests that currently fail (`xfail`) or are skipped. A listed test that starts passing fails the run, so remove its entry once the bug is fixed.
-- `python3 tests/run_tests.py -k <substring> -v` runs a subset; `--update` rewrites `.out` files from actual output; `AVER_VM_DIR=<dir>` runs another copy of the VM sources.
+- `python3 tests/run_tests.py -k <substring> -v` runs a subset; `--update` rewrites `.out` files from actual output; `AVER_VM_DIR=<dir>` runs another copy of the VM sources, and `AVER_VM_BIN=bin/aver` runs the suite against a translated VM binary.
 
 ## Usage
 
