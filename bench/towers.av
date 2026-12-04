@@ -11,7 +11,7 @@ func get_pile(p Piles, i int) TowerDisk {
 }
 
 func set_pile(p Piles, i int, d TowerDisk) void {
-    if (i == 0) { p.a = d; } else { if (i == 1) { p.b = d; } else { p.c = d; } }
+    if (i == 0) { p.a = d; } else if (i == 1) { p.b = d; } else { p.c = d; }
 }
 
 func push_disk(p Piles, disk TowerDisk, pile int) void {

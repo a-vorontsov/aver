@@ -114,8 +114,11 @@ statement:
     | w = while_statement { w }
     | f = for_statement { f }
 
+/* `else if` is an else block holding just the nested if, the same AST as
+   writing `else { if ... }` out by hand. */
 if_statement:
     | IF LPAREN e = expr RPAREN s1 = block ELSE s2 = block { If ($startpos, e, s1, Some(s2)) }
+    | IF LPAREN e = expr RPAREN s1 = block ELSE s2 = if_statement { If ($startpos, e, s1, Some [ s2 ]) }
     | IF LPAREN e = expr RPAREN s1 = block { If ($startpos, e, s1, None) }
 
 while_statement:

@@ -14,13 +14,19 @@ func run(code int[], regs int[]) void {
         let b = code[pc * 4 + 2];
         let c = code[pc * 4 + 3];
         pc = pc + 1;
-        if (op == 0) { regs[a] = b; } else {
-        if (op == 1) { regs[a] = regs[b] + regs[c]; } else {
-        if (op == 2) { regs[a] = regs[a] - b; } else {
-        if (op == 3) { if (regs[a] != 0) { pc = b; } } else {
-        if (op == 4) { regs[a] = regs[b] % regs[c]; } else {
+        if (op == 0) {
+            regs[a] = b;
+        } else if (op == 1) {
+            regs[a] = regs[b] + regs[c];
+        } else if (op == 2) {
+            regs[a] = regs[a] - b;
+        } else if (op == 3) {
+            if (regs[a] != 0) { pc = b; }
+        } else if (op == 4) {
+            regs[a] = regs[b] % regs[c];
+        } else {
             running = false;
-        } } } } }
+        }
     }
 }
 

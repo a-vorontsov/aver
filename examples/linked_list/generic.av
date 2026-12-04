@@ -34,23 +34,21 @@ func insert_end~T~(ll LinkedList~T~, data T) void {
 func insert_at~T~(ll LinkedList~T~, data T, idx int) void {
     if (idx > ll.length) {
         println "Can't insert data into index";
+    } else if (idx == 0) {
+        insert~T~(ll, data);
     } else {
-        if (idx == 0) {
-            insert~T~(ll, data);
-        } else {
-            let n = Node~T~{
-                data = data;
-            };
-            let current = ll.head;
-            let i = 0;
-            while (i < (idx - 1)) {
-                current = current.next;
-                i = i + 1;
-            }
-            n.next = current.next;
-            current.next = n;
-            ll.length = ll.length + 1;
+        let n = Node~T~{
+            data = data;
+        };
+        let current = ll.head;
+        let i = 0;
+        while (i < (idx - 1)) {
+            current = current.next;
+            i = i + 1;
         }
+        n.next = current.next;
+        current.next = n;
+        ll.length = ll.length + 1;
     }
 }
 
@@ -92,22 +90,20 @@ func remove_at~T~(ll LinkedList~T~, idx int) Node~T~ {
     if (ll.head != null) {
         if (idx == 0) {
             return remove_head~T~(ll);
+        } else if (idx == ll.length) {
+            return remove_tail~T~(ll);
         } else {
-            if (idx == ll.length) {
-                return remove_tail~T~(ll);
-            } else {
-                let current = ll.head;
-                let i = 0;
-                while (i < idx - 1) {
-                    current = current.next;
-                    i = i + 1;
-                }
-                let temp = current.next;
-                current.next = temp.next;
-                temp.next = null;
-                ll.length = ll.length - 1;
-                return temp;
+            let current = ll.head;
+            let i = 0;
+            while (i < idx - 1) {
+                current = current.next;
+                i = i + 1;
             }
+            let temp = current.next;
+            current.next = temp.next;
+            temp.next = null;
+            ll.length = ll.length - 1;
+            return temp;
         }
     } else {
         println "Linked List is empty";

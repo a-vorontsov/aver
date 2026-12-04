@@ -186,6 +186,7 @@ pass;                      // does nothing
 
 if (x > 0) { ... }
 if (x > 0) { ... } else { ... }
+if (x > 0) { ... } else if (x < 0) { ... } else { ... }
 
 while (x > 0) { ... }
 
@@ -197,6 +198,9 @@ return x;                  // return a value from a non-void function
 ```
 
 - Conditions of `if`, `while` and `for` must be `bool`.
+- **`else if`** chains any number of conditions; the first one that holds
+  runs its block, and the final `else` is optional. It means exactly the
+  same as nesting `else { if ... }`.
 - **`for (init; condition; update)`**: each part may be left out
   (`for (;;)` loops until a `break` or `return`). `init` may be a `let`, an
   assignment or a call; `update` may be an assignment or a call. A variable
@@ -205,10 +209,8 @@ return x;                  // return a value from a non-void function
   `while` loop it goes straight to the condition.
 - `break` and `continue` are only allowed inside loops.
 
-**Note:** there is no `else if`; nest instead:
-`if (a) { ... } else { if (b) { ... } else { ... } }`. There is also no bare
-`return;`: a `void` function ends by reaching the end of its body, so wrap
-the rest of the body in an `if` to return early.
+**Note:** there is no bare `return;`: a `void` function ends by reaching the
+end of its body, so wrap the rest of the body in an `if` to return early.
 
 ## Functions
 
@@ -227,8 +229,9 @@ func gcd(a int, b int) int {
   local variables and may be reassigned.
 - A `void` function cannot `return` a value.
 - A non-void function must return a value on every path. The compiler
-  checks this: a `return` at the end, or in both branches of an
-  `if`/`else`, counts; a loop counts only if it has no condition
+  checks this: a `return` at the end, or in every branch of an
+  `if`/`else` (or `else if` chain ending in `else`), counts; a loop counts
+  only if it has no condition
   (`for (;;)` or `while (true)`) and contains no `break` of its own.
 - Every `return` value must match the declared return type (`null` is
   allowed for struct and array return types).
@@ -400,7 +403,7 @@ Things you might expect that Aver does not have (yet):
   substrings or comparison)
 - array length, arrays sized at run time, and array types for structs
   (`Point[]`)
-- `else if`, a bare `return;`, compound assignment (`+=`) and `++`/`--`
+- a bare `return;`, compound assignment (`+=`) and `++`/`--`
 - field access on anything but a variable (`f().x`, `a[0].x`)
 - bitwise operators
 - more than one type parameter, and type inference for generics
