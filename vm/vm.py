@@ -148,18 +148,21 @@ class VM(object):
 
                 result = lhs.lt(rhs)
                 frame.stack_push(result)
-            elif opcode == OpCode.CMPAND:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.cmpand(rhs)
-                frame.stack_push(result)
-            elif opcode == OpCode.CMPOR:
-                rhs = frame.stack_pop()
-                lhs = frame.stack_pop()
-
-                result = lhs.cmpor(rhs)
-                frame.stack_push(result)
+            elif opcode == OpCode.NOT:
+                value = self.expect_bool(frame.stack_pop(), "!")
+                frame.stack_push(Boolean(not value))
+            # && and ||: if the left operand decides the result, keep it and
+            # jump over the right operand; otherwise pop it. Always forward.
+            elif opcode == OpCode.JUMP_IF_FALSE_OR_POP:
+                if not self.expect_bool(frame.stack_peek(), "&&"):
+                    pc = pc + ops[1] + 1
+                    continue
+                frame.stack_pop()
+            elif opcode == OpCode.JUMP_IF_TRUE_OR_POP:
+                if self.expect_bool(frame.stack_peek(), "||"):
+                    pc = pc + ops[1] + 1
+                    continue
+                frame.stack_pop()
             # Jump offsets are relative to the next instruction. A backward
             # jump closes a loop: tell the JIT at the loop header (the jump
             # target) and go straight back to jit_merge_point.
@@ -266,6 +269,12 @@ class VM(object):
 
     def invoke_call(self, frame):
         self.run(frame)
+
+    def expect_bool(self, value, op):
+        if not isinstance(value, Boolean):
+            raise AverRuntimeError("operand of '%s' is %s, not bool"
+                                   % (op, value.type_name()))
+        return value.get_value()
 
     def expect_array(self, value):
         if isinstance(value, Array):

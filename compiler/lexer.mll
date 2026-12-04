@@ -42,6 +42,7 @@ rule read_token =
   | "=" { EQUALS }
   | "==" { BEQUALS }
   | "!=" { BNEQUALS }
+  | "!" { NOT }
   | "<" { LT }
   | "<=" { LE }
   | ">" { GT }
@@ -69,6 +70,8 @@ rule read_token =
   | generic_type { T_GENERIC }
   | "struct" { STRUCT }
   | "null" { NULL }
+  | "true" { TRUE }
+  | "false" { FALSE }
   | "~" { TILDE }
   | struct_id { STRUCT_ID (Lexing.lexeme lexbuf) }
   | int { INT (int_of_string (Lexing.lexeme lexbuf)) }

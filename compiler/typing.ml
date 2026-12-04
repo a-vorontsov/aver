@@ -171,6 +171,10 @@ let rec type_expr ctx env expr =
       | T_int -> (TBinop (loc, t, TSub, TNum (loc, 0), typed), t)
       | T_float -> (TBinop (loc, t, TSub, TFNum (loc, 0.0), typed), t)
       | t -> error ~loc "Unable to negate value of type %s" (type_to_string t))
+  | Not (loc, e) ->
+      let typed, t = type_expr ctx env e in
+      if t <> T_bool then error ~loc "Operand of ! must be bool, got %s" (type_to_string t);
+      (TNot (loc, typed), T_bool)
   | Binop (loc, op, l, r) -> (
       let typed_l, lt = type_expr ctx env l in
       let typed_r, rt = type_expr ctx env r in

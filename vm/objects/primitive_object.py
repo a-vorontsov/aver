@@ -50,9 +50,3 @@ class PrimitiveObject(object):
 
     def ge(self, rhs):
         self.unsupported(">=")
-
-    def cmpand(self, rhs):
-        self.unsupported("&&")
-
-    def cmpor(self, rhs):
-        self.unsupported("||")

@@ -133,7 +133,8 @@ and type_generics_usage_expr expr maybe_in_generic_structure =
       | ArrayDec (_, a) ->
           type_generics_usage_type (get_array_dec_base a)
             maybe_in_generic_structure
-      | Neg (_, e) -> type_generics_usage_expr e maybe_in_generic_structure
+      | Neg (_, e) | Not (_, e) ->
+          type_generics_usage_expr e maybe_in_generic_structure
       | Binop (_, _, e, e') -> (
           let r = type_generics_usage_expr e maybe_in_generic_structure in
           let r' = type_generics_usage_expr e' maybe_in_generic_structure in

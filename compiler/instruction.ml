@@ -23,8 +23,6 @@ type instruction =
   | CMPLE
   | CMPGT
   | CMPGE
-  | CMPAND
-  | CMPOR
   | JUMP of int
   | JUMP_TRUE of int
   | MAKE_ARRAY of int
@@ -40,6 +38,9 @@ type instruction =
   | RETURN
   | PASS
   | POP
+  | NOT
+  | JUMP_IF_FALSE_OR_POP of int
+  | JUMP_IF_TRUE_OR_POP of int
 
 type bytecode = instruction list
 
@@ -59,6 +60,8 @@ let escape s =
     s;
   Buffer.contents b
 
+(* Opcode numbers match vm/opcodes.py; 22 and 23 (the old eager CMPAND and
+   CMPOR) are retired. *)
 let as_string = function
   | LOAD_CONST i -> sprintf "0\t%d" i
   | LOAD_CONST_I i -> sprintf "1\t%d" i
@@ -82,8 +85,6 @@ let as_string = function
   | CMPLE -> "19"
   | CMPGT -> "20"
   | CMPGE -> "21"
-  | CMPAND -> "22"
-  | CMPOR -> "23"
   | JUMP i -> sprintf "24\t%d" i
   | JUMP_TRUE i -> sprintf "25\t%d" i
   | MAKE_ARRAY i -> sprintf "26\t%d" i
@@ -99,3 +100,6 @@ let as_string = function
   | RETURN -> "36"
   | PASS -> "37"
   | POP -> "38"
+  | NOT -> "39"
+  | JUMP_IF_FALSE_OR_POP i -> sprintf "40\t%d" i
+  | JUMP_IF_TRUE_OR_POP i -> sprintf "41\t%d" i

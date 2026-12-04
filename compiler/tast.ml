@@ -35,6 +35,7 @@ and t_expr =
   | TArrayAccess of loc * Types.type_expr * t_array_access
   | TArrayDec of loc * Types.type_expr * t_array_dec
   | TBinop of loc * Types.type_expr * t_bop * t_expr * t_expr
+  | TNot of loc * t_expr
   | TAssignCall of loc * t_function_call
   | TStructInit of
       loc * string * Types.type_expr * (string * Types.type_expr * t_expr) list

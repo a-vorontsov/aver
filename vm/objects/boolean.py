@@ -34,11 +34,3 @@ class Boolean(PrimitiveObject):
         if isinstance(rhs, null.Null):
             return Boolean(True)
         return Boolean(self.value != self._rhs(rhs, "!="))
-
-    def cmpand(self, rhs):
-        r = self._rhs(rhs, "&&")
-        return Boolean(self.value and r)
-
-    def cmpor(self, rhs):
-        r = self._rhs(rhs, "||")
-        return Boolean(self.value or r)

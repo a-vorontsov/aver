@@ -22,8 +22,8 @@ class OpCode(object):
     CMPLE = 19
     CMPGT = 20
     CMPGE = 21
-    CMPAND = 22
-    CMPOR = 23
+    CMPAND = 22  # retired: && and || compile to JUMP_IF_*_OR_POP
+    CMPOR = 23  # retired
     JUMP = 24
     JUMP_TRUE = 25
     MAKE_ARRAY = 26
@@ -39,6 +39,9 @@ class OpCode(object):
     RETURN = 36
     PASS = 37
     POP = 38
+    NOT = 39
+    JUMP_IF_FALSE_OR_POP = 40
+    JUMP_IF_TRUE_OR_POP = 41
 
 
 # Net change in operand stack depth for each opcode. MAKE_ARRAY and CALL also
@@ -83,6 +86,10 @@ _stack_effects = [
     -1,  # RETURN
     0,   # PASS
     -1,  # POP
+    0,   # NOT
+    -1,  # JUMP_IF_FALSE_OR_POP: pops when it falls through; when it jumps
+    -1,  # JUMP_IF_TRUE_OR_POP:  the kept value stands in for the skipped
+         #                       right operand, which would push one
 ]
 
 

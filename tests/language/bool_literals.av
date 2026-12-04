@@ -1,0 +1,12 @@
+// true and false literals, ! and boolean equality.
+func main() void {
+    let t = true;
+    let f bool = false;
+    println t;
+    println f;
+    println !t;
+    println !!t;
+    println t == !f;
+    println !(1 > 2);
+    if (!f) { println "not false"; }
+}

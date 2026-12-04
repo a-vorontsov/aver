@@ -86,8 +86,7 @@ let binop_instruction = function
   | TGreaterThanEq -> CMPGE
   | TBEquals -> CMPEQ
   | TBNequals -> CMPNEQ
-  | TBAnd -> CMPAND
-  | TBOr -> CMPOR
+  | TBAnd | TBOr -> internal_error "&& and || are compiled as jumps"
 
 let gen_identifier vars = function
   | TVar (v, _) -> [ LOAD_VAR (Table.get vars v) ]
@@ -108,6 +107,16 @@ let rec gen_expr vars = function
   | TArrayAccess (_, _, (id, indices)) -> gen_array_path vars id indices
   | TArrayDec (_, _, dec) -> gen_array_dec dec
   | TAssignCall (_, (name, _, args)) -> gen_call vars name args
+  | TNot (_, e) -> gen_expr vars e @ [ NOT ]
+  (* Short-circuit: if the left operand decides the result, jump over the
+     right operand leaving it on the stack; otherwise pop it and evaluate the
+     right operand. *)
+  | TBinop (_, _, TBAnd, x, y) ->
+      let rhs = gen_expr vars y in
+      gen_expr vars x @ [ JUMP_IF_FALSE_OR_POP (List.length rhs) ] @ rhs
+  | TBinop (_, _, TBOr, x, y) ->
+      let rhs = gen_expr vars y in
+      gen_expr vars x @ [ JUMP_IF_TRUE_OR_POP (List.length rhs) ] @ rhs
   | TBinop (_, _, op, x, y) -> gen_expr vars x @ gen_expr vars y @ [ binop_instruction op ]
   | TStructInit (_, name, _, fields) ->
       MAKE_OBJECT (List.length (Hashtbl.find structs_table name))

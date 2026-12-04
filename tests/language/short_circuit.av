@@ -1,0 +1,15 @@
+// && and || only evaluate their right operand when it decides the result.
+struct Box { v : int; }
+func noisy(name string, value bool) bool {
+    println name;
+    return value;
+}
+func main() void {
+    println false && noisy("and-rhs", true);
+    println true && noisy("and-rhs", false);
+    println true || noisy("or-rhs", false);
+    println false || noisy("or-rhs", true);
+    // Guarding a null dereference.
+    let n Box;
+    if (n != null && n.v > 0) { println "positive"; } else { println "no box"; }
+}

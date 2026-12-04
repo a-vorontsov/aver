@@ -22,6 +22,7 @@
 %token PASS
 %token WHILE
 %token FUNC RETURN STRUCT NULL
+%token TRUE FALSE NOT
 %token EOF TILDE
 %token T_INT T_FLOAT T_BOOL T_CHAR T_STRING T_VOID T_GENERIC
 
@@ -166,12 +167,15 @@ expr:
     | a = array_access { ArrayAccess ($startpos, a) }
 
     | NULL { Null $startpos }
+    | TRUE { Bool ($startpos, true) }
+    | FALSE { Bool ($startpos, false) }
     | INPUT { Input $startpos }
 
     | x = ID maybe_param = parameterised_type? LPAREN p = separated_list(COMMA, expr) RPAREN { AssignCall ($startpos, x, maybe_param, p) }
 
     | e1 = expr b = binop e2 = expr { Binop($startpos, b, e1, e2) }
     | MINUS e = expr %prec UMINUS { Neg ($startpos, e) }
+    | NOT e = expr %prec UMINUS { Not ($startpos, e) }
 
 identifier:
     | id = ID { Var id }
